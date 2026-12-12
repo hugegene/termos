@@ -659,6 +659,32 @@ fn drag_in_the_finder_preview_copies() {
 }
 
 #[test]
+fn slash_finds_in_the_finder_preview() {
+    let env = Env::new("e2e-pfind");
+    let files = env.root.join("p");
+    fs::create_dir_all(&files).unwrap();
+    fs::write(files.join("notes.txt"), "alpha needle\ngamma\nNeedle delta\n").unwrap();
+    env.tos(&["start"]);
+    open_finder(&env, &files);
+    // Wide enough for the caption after the mode list.
+    let s = env.attach(150, 24);
+    s.wait_for("Needle delta");
+    // l focuses the preview; / and the word find in it as it's typed, in either case.
+    s.send(b"l");
+    s.wait_for("/ find");
+    s.send(b"/needle");
+    s.wait_for("/needle▏ · match 1 of 2");
+    s.wait_for("type to find · Enter keep · Esc cancel");
+    s.send(b"\r");
+    s.wait_for("n next · N previous · Esc clear");
+    s.send(b"n");
+    s.wait_for("/needle · match 2 of 2");
+    // Esc clears the matches; the preview keeps focus.
+    s.send(b"\x1b");
+    s.wait_until("the matches cleared", |t| !t.contains("/needle") && t.contains("/ find"));
+}
+
+#[test]
 fn zellij_modes() {
     let env = Env::new("e2e-modes");
     let s = env.attach(100, 30);
@@ -1716,7 +1742,8 @@ fn spreadsheets_word_and_powerpoint() {
     s.send(b"]");
     sleep(Duration::from_millis(200));
     let bar = s.text().lines().last().unwrap_or_default().to_owned();
-    assert!(bar.ends_with("Enter grid · o app · [ ] sheet · ←→ focus"), "status bar: {bar}");
+    // The status bar drops hints from the end when there isn't room, so only the first ones are checked.
+    assert!(bar.contains("Enter grid · o app · [ ] sheet · / find"), "status bar: {bar}");
 
     // Enter opens that sheet in the grid, read-only; [ goes back a sheet there too.
     s.send(b"\r");
@@ -1734,7 +1761,7 @@ fn spreadsheets_word_and_powerpoint() {
     s.wait_until("the docx", |t| t.contains("Trip report") && t.contains("We went to Lisbon"));
     // tos can't edit a docx: its preview's caption has no Enter, and Enter there says so.
     s.send(b"\r");
-    s.wait_for("o app · [ ] page · ←→ focus");
+    s.wait_for("o app · [ ] page · / find · ←→ focus");
     assert!(!s.text().lines().last().unwrap_or_default().contains("Enter"), "{}", s.text());
     s.send(b"\r");
     s.wait_for("tos can't edit .docx; o opens it in its default app");

@@ -2,6 +2,7 @@
 //! and the preview (`Pane::Preview`, which points at it). Enter opens Neovim in an embedded terminal inside the
 //! preview pane. Plan: docs/plans/2026-11-05-finder-divider.md.
 
+pub mod find;
 mod grid;
 mod highlight;
 mod menu;
@@ -19,6 +20,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use find::Find;
 use finder_core::link::Target;
 use finder_core::pdf::PdfInfo;
 use finder_core::tool::ToolError;
@@ -210,6 +212,16 @@ pub struct Finder {
     trash: Vec<String>,
     /// Text selected in the preview (plan: docs/plans/2026-11-21-preview-select-copy.md).
     selection: Option<Selection>,
+    /// Text found in the preview with `/` (plan: docs/plans/2026-12-12-find-in-preview-and-docs.md).
+    find: Option<Finding>,
+}
+
+/// `/` in the preview: what it found, in which file, and while it's typed, the line that was at the top of the view
+/// when `/` was pressed: it's found from there, and `Esc` goes back to it.
+struct Finding {
+    path: PathBuf,
+    find: Find,
+    typing: Option<usize>,
 }
 
 /// What the worker remembers about a PDF: when the file last changed, what `pdfinfo` said, and whether its
@@ -437,6 +449,7 @@ impl Finder {
             popup: None,
             trash: menu::trash_command(),
             selection: None,
+            find: None,
         };
         f.cd(dir, None);
         f
@@ -619,6 +632,7 @@ impl Finder {
             self.view = None;
             self.pdf = None;
             self.selection = None;
+            self.find = None;
             return;
         };
         let width = self.preview_width();
@@ -630,6 +644,8 @@ impl Finder {
             self.scroll = 0;
             self.view = None;
             self.sheet = 0;
+            // What was found belongs to the file it was found in.
+            self.find = None;
         }
         let kind = if entry.is_dir { Kind::Dir } else { finder_core::detect(&entry.path) };
         self.preview_path = Some(entry.path.clone());
@@ -690,6 +706,7 @@ impl Finder {
             return Action::Flash("this PDF has no text".into());
         }
         self.selection = None;
+        self.find = None;
         self.pdf_pages = !self.pdf_pages;
         p.error = None;
         if self.pdf_pages {
@@ -779,6 +796,7 @@ impl Finder {
                     self.view = Some(view);
                     self.image_cache.replace(None);
                     self.selection = None;
+                    self.find_again();
                 }
             }
             FinderEvent::Pdf { path, job, info, result } => {
@@ -796,10 +814,18 @@ impl Finder {
                                     s.anchor.0 += lines;
                                     s.head.0 += lines;
                                 }
+                                // And so does what was found.
+                                if let Some(f) = self.find.as_mut() {
+                                    f.find.shift(lines);
+                                    if let Some(top) = f.typing.as_mut() {
+                                        *top += lines;
+                                    }
+                                }
                             }
                             Merge::Replaced => self.selection = None,
                             Merge::Appended => {}
                         }
+                        self.find_again();
                     }
                     (PdfJob::Page { page, zoom, viewport }, PdfResult::Page { image }) => {
                         if page == p.page {
@@ -1170,6 +1196,89 @@ impl Finder {
         Action::None
     }
 
+    // ----- finding text -----
+
+    /// `/` in the preview: starts typing what to find, from the line at the top of the view.
+    fn start_find(&mut self) -> Action {
+        let Some(path) = self.preview_path.clone() else { return Action::None };
+        if self.pdf_pages_view() {
+            return Action::Flash("t shows the PDF's text, to find in it".into());
+        }
+        if !self.text_lines().is_some_and(|(l, _)| !l.is_empty()) {
+            return Action::Flash("no text to find in here".into());
+        }
+        self.find = Some(Finding { path, find: Find::default(), typing: Some(self.text_top()) });
+        Action::None
+    }
+
+    /// A key while what to find is typed: each letter finds again and scrolls to the first match from where `/`
+    /// was pressed. `Enter` keeps the matches, `Esc` cancels and scrolls back.
+    fn find_key(&mut self, key: &KeyEvent, ctrl: bool) -> Action {
+        let Some(Finding { find, typing: Some(top), .. }) = &self.find else { return Action::None };
+        let (top, mut query) = (*top, find.query().to_owned());
+        match key.code {
+            KeyCode::Enter => {
+                let Some(f) = self.find.as_mut() else { return Action::None };
+                f.typing = None;
+                if f.find.is_empty() {
+                    self.find = None;
+                    if !query.trim().is_empty() {
+                        return Action::Flash(format!("not found: {}", query.trim()));
+                    }
+                }
+                return Action::None;
+            }
+            KeyCode::Esc => {
+                self.find = None;
+                self.scroll = top;
+                return Action::None;
+            }
+            KeyCode::Backspace => {
+                query.pop();
+            }
+            KeyCode::Char(c) if !ctrl => query.push(c),
+            _ => return Action::None,
+        }
+        let (rows, count) = (self.preview_rows(), self.line_count());
+        let mut found = self.text_lines().map(|(lines, gutter)| Find::new(&query, lines, gutter)).unwrap_or_default();
+        self.scroll = match found.first_from(top) {
+            Some(line) => find::reveal(line, top, rows, count),
+            None => top,
+        };
+        if let Some(f) = self.find.as_mut() {
+            f.find = found;
+        }
+        Action::None
+    }
+
+    /// `n` (`forward`) or `N`: the next or previous match, scrolled to if it's off screen.
+    fn find_step(&mut self, forward: bool) -> Action {
+        let (top, rows, count) = (self.text_top(), self.preview_rows(), self.line_count());
+        let Some(f) = self.find.as_mut() else { return Action::None };
+        match f.find.step(forward, top) {
+            Some(line) => self.scroll = find::reveal(line, top, rows, count),
+            None => return Action::Flash(format!("not found: {}", f.find.query().trim())),
+        }
+        Action::None
+    }
+
+    /// The preview's lines changed, or were drawn at another width: what was found is found in them again.
+    fn find_again(&mut self) {
+        let Some(mut f) = self.find.take() else { return };
+        if self.preview_path.as_ref() != Some(&f.path) {
+            return;
+        }
+        if let Some((lines, gutter)) = self.text_lines() {
+            f.find.refresh(lines, gutter);
+            self.find = Some(f);
+        }
+    }
+
+    /// What was found, while the preview shows text: for the header and for drawing.
+    fn finding(&self) -> Option<&Finding> {
+        self.find.as_ref().filter(|f| self.preview_path.as_ref() == Some(&f.path) && self.text_lines().is_some())
+    }
+
     // ----- input -----
 
     /// A key typed in the file list (`preview` false) or in the preview pane (`preview` true).
@@ -1211,6 +1320,10 @@ impl Finder {
         }
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let g_pending = std::mem::take(&mut self.pending_g);
+        // Typing what to find: every key goes to it.
+        if preview && self.find.as_ref().is_some_and(|f| f.typing.is_some()) {
+            return self.find_key(key, ctrl);
+        }
         if preview && let Some(action) = self.selection_key(key, ctrl, g_pending) {
             return action;
         }
@@ -1253,6 +1366,9 @@ impl Finder {
         if preview && key.code == KeyCode::Backspace {
             return self.back();
         }
+        if preview && key.code == KeyCode::Char('/') && !ctrl {
+            return self.start_find();
+        }
         if preview && self.pdf_pages_view() {
             return self.pdf_page_key(key, ctrl, g_pending);
         }
@@ -1277,6 +1393,10 @@ impl Finder {
                 KeyCode::Home => self.scroll = 0,
                 KeyCode::Char('G') | KeyCode::End => self.scroll_by(isize::MAX / 2),
                 KeyCode::Enter | KeyCode::Char('e') => return self.edit_current(false),
+                KeyCode::Char('n') if self.finding().is_some() => return self.find_step(true),
+                KeyCode::Char('N') if self.finding().is_some() => return self.find_step(false),
+                // The first Esc clears what was found; the next goes back to the list.
+                KeyCode::Esc if self.finding().is_some() => self.find = None,
                 KeyCode::Char('h' | 'q') | KeyCode::Left | KeyCode::Esc | KeyCode::Tab => return Action::FocusFiles,
                 _ => {}
             }
@@ -1427,6 +1547,13 @@ impl Finder {
                 "Ctrl+c copy · Esc clear"
             };
         }
+        if let Some(f) = self.finding() {
+            return if f.typing.is_some() {
+                "type to find · Enter keep · Esc cancel"
+            } else {
+                "n next · N previous · Esc clear · / find again"
+            };
+        }
         let back = !self.history.is_empty();
         if self.pdf_pages_view() {
             let pans = self.pdf.as_ref().is_some_and(|p| p.pans(self.viewport_px().0));
@@ -1437,23 +1564,23 @@ impl Finder {
             };
         }
         if self.pdf.is_some() {
-            return "o app · [ ] page · t image · ←→ focus · v select";
+            return "o app · [ ] page · / find · t image · ←→ focus · v select";
         }
         if self.sheet_view().is_some() {
-            return "Enter grid · o app · [ ] sheet · ←→ focus";
+            return "Enter grid · o app · [ ] sheet · / find · ←→ focus";
         }
         if self.editable().is_some() {
             return if back {
-                "Enter edit · o app · [ ] page · Backspace back · ←→ focus · v select"
+                "Enter edit · o app · [ ] page · / find · Backspace back · ←→ focus · v select"
             } else {
-                "Enter edit · o app · [ ] page · ←→ focus · v select"
+                "Enter edit · o app · [ ] page · / find · ←→ focus · v select"
             };
         }
         // Text to scroll, or a picture, a video or nothing much.
         let pages = matches!(self.preview_kind, Some(Kind::Docx | Kind::Pptx | Kind::Dir));
         match (pages, back) {
-            (true, false) => "o app · [ ] page · ←→ focus · v select",
-            (true, true) => "o app · [ ] page · Backspace back · ←→ focus · v select",
+            (true, false) => "o app · [ ] page · / find · ←→ focus · v select",
+            (true, true) => "o app · [ ] page · / find · Backspace back · ←→ focus · v select",
             (false, false) => "o app · ←→ focus",
             (false, true) => "o app · Backspace back · ←→ focus",
         }
@@ -1540,6 +1667,12 @@ impl Finder {
             p.header(self.pdf_pages, self.pdf_zoom, self.text_top(), &size.unwrap_or_default())
         });
         let info = pdf_info.or_else(|| self.view.as_ref().map(|v| v.info.clone())).unwrap_or_default();
+        // While finding, the header says what and where: "/search▏ · match 1 of 16".
+        let info = match self.finding() {
+            Some(f) if f.typing.is_some() && f.find.query().trim().is_empty() => format!("/{}▏", f.find.query()),
+            Some(f) => format!("/{}{} · {}", f.find.query(), if f.typing.is_some() { "▏" } else { "" }, f.find.place()),
+            None => info,
+        };
         // A frame drops a label that doesn't fit, so cut it to keep its start (the kind, the page or the sheet),
         // leaving room for the name, or 20 columns of it.
         let name_room = name.chars().count().min(20) as u16;
@@ -1575,6 +1708,9 @@ impl Finder {
                 let max = lines.len().saturating_sub(usize::from(body.height));
                 for (row, line) in lines.iter().skip(self.scroll.min(max)).take(usize::from(body.height)).enumerate() {
                     buf.set_line(body.x + 1, body.y + row as u16, line, body.width.saturating_sub(1));
+                }
+                if let Some(f) = self.finding() {
+                    f.find.draw(buf, self.scroll.min(max), view.gutter, body.x + 1, body);
                 }
                 if let Some(sel) = &self.selection {
                     sel.draw(buf, lines, self.scroll.min(max), view.gutter, body.x + 1, body);
@@ -1615,6 +1751,9 @@ impl Finder {
             }
             for (row, line) in p.lines.iter().skip(self.text_top()).take(usize::from(body.height)).enumerate() {
                 buf.set_line(body.x + 1, body.y + row as u16, line, width);
+            }
+            if let Some(f) = self.finding() {
+                f.find.draw(buf, self.text_top(), 0, body.x + 1, body);
             }
             if let Some(sel) = &self.selection {
                 sel.draw(buf, &p.lines, self.text_top(), 0, body.x + 1, body);
@@ -1922,5 +2061,125 @@ mod tests {
         assert_eq!(f.selection.as_ref().map(|s| s.head.0), Some(2));
         preview_key(&mut f, KeyCode::Esc, none);
         assert!(f.selection.is_none());
+    }
+
+    /// A finder whose preview shows `notes.txt`: 60 lines, "needle" on lines 5, 40 and 41 (from 0), the others
+    /// "line k". The preview's text starts at column 36: 31 after the padding, then the gutter ("12 │ ").
+    fn needle_preview() -> (Finder, mpsc::Receiver<Ev>, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let text: String = (0..60)
+            .map(|k| if [5, 40, 41].contains(&k) { format!("needle {k}\n") } else { format!("line {k}\n") })
+            .collect();
+        std::fs::write(dir.path().join("notes.txt"), text).unwrap();
+        let (mut f, rx) = finder(dir.path(), false);
+        f.resize_preview(Rect::new(30, 0, 40, 10), (8, 16));
+        while f.view.is_none() {
+            if let Ev::Finder(_, ev) = rx.recv_timeout(Duration::from_secs(10)).expect("a preview") {
+                f.on_event(ev);
+            }
+        }
+        (f, rx, dir)
+    }
+
+    fn type_keys(f: &mut Finder, text: &str) {
+        for c in text.chars() {
+            preview_key(f, KeyCode::Char(c), KeyModifiers::NONE);
+        }
+    }
+
+    fn preview_header(f: &Finder) -> String {
+        f.preview_text(None).lines().next().unwrap_or_default().to_owned()
+    }
+
+    #[test]
+    fn slash_finds_in_the_preview_and_n_goes_round() {
+        let (mut f, _rx, _dir) = needle_preview();
+        let none = KeyModifiers::NONE;
+        assert!(f.hint(true).contains("/ find"), "{}", f.hint(true));
+        preview_key(&mut f, KeyCode::Char('/'), none);
+        assert_eq!(f.hint(true), "type to find · Enter keep · Esc cancel");
+        assert_eq!(preview_header(&f), " notes.txt  /▏");
+        // Each letter finds again: the first match, on line 5, is on screen already, so nothing scrolls.
+        type_keys(&mut f, "Needle");
+        assert_eq!(preview_header(&f), " notes.txt  /Needle▏ · match 1 of 3");
+        assert_eq!(f.scroll, 0);
+        // The current match is orange, from column 36 on row 6 (the header, then lines 0 to 4).
+        let mut buf = Buffer::empty(Rect::new(0, 0, 70, 10));
+        f.render_preview(&mut buf, f.preview_rect, true, Color::Green, None, None);
+        assert_eq!(buf[(35, 6)].bg, Color::Reset);
+        assert_eq!(buf[(36, 6)].bg, Color::Indexed(208));
+        assert_eq!(buf[(41, 6)].bg, Color::Indexed(208));
+        assert_eq!(buf[(42, 6)].bg, Color::Reset);
+
+        preview_key(&mut f, KeyCode::Enter, none);
+        assert_eq!(f.hint(true), "n next · N previous · Esc clear · / find again");
+        assert_eq!(preview_header(&f), " notes.txt  /Needle · match 1 of 3");
+        // n: line 40 is off screen, so it scrolls there, two lines below the top.
+        preview_key(&mut f, KeyCode::Char('n'), none);
+        assert_eq!((f.scroll, preview_header(&f).ends_with("match 2 of 3")), (38, true));
+        // Line 41 is on screen: no scrolling.
+        preview_key(&mut f, KeyCode::Char('n'), none);
+        assert_eq!(f.scroll, 38);
+        // Round to the first, and N back to the last.
+        preview_key(&mut f, KeyCode::Char('n'), none);
+        assert_eq!((f.scroll, preview_header(&f).ends_with("match 1 of 3")), (3, true));
+        preview_key(&mut f, KeyCode::Char('N'), KeyModifiers::SHIFT);
+        assert_eq!((f.scroll, preview_header(&f).ends_with("match 3 of 3")), (39, true));
+
+        // Esc clears the matches; the next goes back to the list.
+        preview_key(&mut f, KeyCode::Esc, none);
+        assert!(f.find.is_none());
+        assert_eq!(preview_header(&f), " notes.txt  text · 476 B");
+        assert!(matches!(preview_key(&mut f, KeyCode::Esc, none), Action::FocusFiles));
+    }
+
+    #[test]
+    fn esc_while_typing_scrolls_back_and_nothing_found_says_so() {
+        let (mut f, _rx, _dir) = needle_preview();
+        let none = KeyModifiers::NONE;
+        for _ in 0..10 {
+            preview_key(&mut f, KeyCode::Char('j'), none);
+        }
+        assert_eq!(f.scroll, 10);
+        // Found from the top of the view: line 40, not line 5.
+        preview_key(&mut f, KeyCode::Char('/'), none);
+        type_keys(&mut f, "needle");
+        assert_eq!(f.scroll, 38);
+        // Backspace finds again; Esc puts the view back.
+        preview_key(&mut f, KeyCode::Backspace, none);
+        assert_eq!(preview_header(&f), " notes.txt  /needl▏ · match 2 of 3");
+        preview_key(&mut f, KeyCode::Esc, none);
+        assert_eq!((f.scroll, f.find.is_none()), (10, true));
+
+        // Nothing found: Enter says so and keeps nothing.
+        preview_key(&mut f, KeyCode::Char('/'), none);
+        type_keys(&mut f, "zzz");
+        assert_eq!(preview_header(&f), " notes.txt  /zzz▏ · no match");
+        let Action::Flash(said) = preview_key(&mut f, KeyCode::Enter, none) else { panic!("no message") };
+        assert_eq!((said.as_str(), f.find.is_none()), ("not found: zzz", true));
+        // While typing, letters that are keys elsewhere are typed: v doesn't select, q doesn't leave.
+        preview_key(&mut f, KeyCode::Char('/'), none);
+        assert!(matches!(preview_key(&mut f, KeyCode::Char('q'), none), Action::None));
+        preview_key(&mut f, KeyCode::Char('v'), none);
+        assert!(f.selection.is_none());
+        assert_eq!(preview_header(&f), " notes.txt  /qv▏ · no match");
+    }
+
+    #[test]
+    fn another_file_clears_what_was_found() {
+        let (mut f, rx, dir) = needle_preview();
+        std::fs::write(dir.path().join("other.txt"), "needle\n").unwrap();
+        let none = KeyModifiers::NONE;
+        preview_key(&mut f, KeyCode::Char('/'), none);
+        type_keys(&mut f, "needle");
+        preview_key(&mut f, KeyCode::Enter, none);
+        assert!(f.find.is_some());
+        // The same file, changed: found again.
+        f.find_again();
+        assert_eq!(f.find.as_ref().map(|x| x.find.place()), Some("match 1 of 3".to_owned()));
+        f.reload();
+        f.select(f.visible.iter().position(|&i| f.entries[i].name == "other.txt").unwrap());
+        assert!(f.find.is_none());
+        drop(rx);
     }
 }

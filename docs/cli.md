@@ -246,7 +246,8 @@ documentation. The files are in `~/.local/state/termos/agents/`.
   - `Enter` or a click on a header opens or closes that file.
   - `j`/`k`, the arrows, `PgUp`/`PgDn`, `g`/`G` and the wheel scroll the open file, or with none open, move
     through the list.
-  - `Esc` goes back from an open file to the list; with a filter kept, a second `Esc` clears it.
+  - `Esc` clears the highlighted matches of a word found in the open file (below); without them, it goes back
+    from an open file to the list; with a filter kept, a second `Esc` clears it.
   - `x` drops the highlighted file from the list. (The docs pane doesn't edit files: use the finder, or
     `tos edit FILE`.)
   - `Backspace` goes back to what showed before the last change: the open file, the filter and the scroll. It
@@ -256,11 +257,19 @@ documentation. The files are in `~/.local/state/termos/agents/`.
     show, best match first, as in the finder. Then come the files whose title (first `# ` heading) has the typed
     words, and the files whose text has them, each with the title or line that matched under its header. The
     open file stays on screen under a box of the matches; `↑`/`↓` move, `Enter` opens the highlighted file and
-    keeps the filter (a match in the text opens scrolled to it), and `Esc` cancels. `Enter` with no match does
-    nothing. With a filter kept, `Esc` clears it (from an open file, the first `Esc` goes back to the matches),
-    and `f` replaces it with following's.
+    keeps the filter, and `Esc` cancels. `Enter` with no match does nothing. With a filter kept, `Esc` clears it
+    (from an open file, the first `Esc` goes back to the matches), and `f` replaces it with following's.
     [The plan](plans/2026-11-23-docs-pane-filter.md) and
     [titles and text](plans/2026-12-12-docs-pane-back-and-search.md).
+  - **Finding a word in a file:** a file opened from a match in its text shows every match highlighted, the
+    current one in orange, scrolled to the first: `/osc 52 · match 1 of 3 · n next · N previous · Esc clears`.
+    `n` and `N` go to the next and previous match, round at the ends. The typed text matches as it is, case
+    ignored, or if it never appears, word by word.
+    - **To find in the file that's open,** type `/` and the word: if the open file has it, it's highlighted under
+      the box as you type, and the file is listed first among the matches in the text, after any file whose path
+      or title matches. So `/osc 52` `Enter` stays in it, while `/readme` `Enter` still opens `README.md`.
+    - A match is found in the lines as shown, so a phrase wrapped onto the next line isn't found.
+    [The plan](plans/2026-12-12-find-in-preview-and-docs.md).
   - `t` lists the files by folder: the agent's files on top, then one folded line per folder with its count,
     then the top folder's own files. `Enter` or a click unfolds a folder; `Tab` passes over folders. A filter, or
     following's single file, shows as a plain list; `t` again goes back to newest first.
