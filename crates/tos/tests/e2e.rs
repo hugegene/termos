@@ -2354,9 +2354,10 @@ fn docs_pane_shows_the_markdown_an_agent_writes() {
     assert_eq!(env.focused(), agent, "the focus stays on the agent");
     s.wait_for("docs/plan.md");
     s.wait_for("Step one: add the button.");
-    // Following shows the plan alone, filtered for it (docs/plans/2026-11-27-docs-pane-follow-filter.md); the
-    // folder's other Markdown files are listed too, and Esc shows them.
-    let text = s.wait_for("/plan.md · 1 of 2 · following · Esc clears");
+    // Following shows the plan alone, filtered for it (docs/plans/2026-11-27-docs-pane-follow-filter.md), filling
+    // the pane (docs/plans/2026-12-12-docs-pane-open-file-fills.md); the folder's other Markdown files are listed
+    // too, and Esc goes back to the list of them.
+    let text = s.wait_for("/plan.md · 1 of 2 · following · Esc lists");
     assert!(!text.contains("README.md"), "{text}");
     env.tos(&["action", "focus-pane-id", &docs["id"].to_string()]);
     s.send(b"\x1b");
@@ -2430,9 +2431,30 @@ fn docs_pane_lists_the_repository() {
     let text = s.wait_until("the filter", |t| t.contains("/gui▏ · 1 of 2"));
     assert!(!text.contains("README.md"), "{text}");
     s.send(b"\r");
-    s.wait_until("the guide, open", |t| t.contains("How to use it.") && t.contains("/gui · 1 of 2 · Esc clears"));
+    s.wait_until("the guide, open", |t| t.contains("How to use it.") && t.contains("/gui · 1 of 2 · Esc lists"));
+    // Esc goes back to the matches (docs/plans/2026-12-12-docs-pane-open-file-fills.md); Esc again clears the filter,
+    // and Enter opens the guide, still highlighted.
     s.send(b"\x1b");
-    s.wait_until("the list, whole again", |t| t.contains("README.md") && t.contains("docs · 2"));
+    s.wait_until("the matches", |t| t.contains("▸ docs/guide.md") && t.contains("/gui · 1 of 2 · Esc clears"));
+    s.send(b"\x1b");
+    s.wait_until("the list, whole again", |t| t.contains("README.md") && t.contains("docs · 2 · f follows"));
+    s.send(b"\r");
+    s.wait_until("the guide, open again", |t| t.contains("How to use it.") && t.contains("Esc lists"));
+
+    // docs/plans/2026-12-12-docs-pane-back-and-search.md: typing after `/` keeps the guide open, under a box of
+    // matches. "use it" is only in the guide's text; "repository" only in README.md's title.
+    s.send(b"/use it");
+    s.wait_until("a match in the text", |t| t.contains("/use it▏ · 0 of 2 · 1 in the text"));
+    s.send(b"\x1b");
+    s.send(b"/repository");
+    s.wait_until("a match by title, over the open guide", |t| {
+        t.contains("/repository▏ · 1 of 2") && t.contains("The repository") && t.contains("How to use it.")
+    });
+    s.send(b"\r");
+    s.wait_until("README.md, open", |t| t.contains("/repository · 1 of 2 · Esc lists"));
+    // Backspace goes back: the guide, with no filter.
+    s.send(b"\x7f");
+    s.wait_until("the guide again", |t| t.contains("How to use it.") && t.contains("docs · 2 · f follows · Esc lists"));
 }
 
 #[test]

@@ -3,6 +3,17 @@
 **Status:** built (2026-11-27) · **Date:** 2026-11-27 · **Related:**
 [the docs pane's `/` filter](2026-11-23-docs-pane-filter.md), [the docs pane](2026-11-17-agent-plan-pane.md)
 
+**Changes:**
+- **2026-12-12:** the user asked what `f` does on a file the agent didn't write, then said "yes fix the third
+  case". `f` (and `Esc` after `/` while following) used to open the newest file of any kind. A file the user
+  created after the agent's last write, found by the folder's listing, outranked the agent's. Now `f` opens the
+  file the agent wrote last, and falls back to the file changed last only when no agent has written anything in
+  this tab. Test: `f_opens_the_agents_newest_file_not_a_newer_one_of_yours`.
+- **2026-12-12, later:** an open file now fills the pane, so `Esc` on following's file goes back to the list of
+  every file, the file highlighted, rather than keeping it open with the other headers around it. Following goes
+  on. The title reads `· Esc lists` while a file is open. See
+  [that plan](2026-12-12-docs-pane-open-file-fills.md).
+
 ## Decision
 
 The user asked on 2026-11-27: "when claude or any harness write a plan and the doc panel comes out, can the doc
@@ -21,7 +32,8 @@ whole pane.
   filters to that one.
 - **Anything that stops following keeps the filter:** `Tab`, `Enter`, a click on the header, selecting text. The
   agent's next write then doesn't move you.
-- **`f` follows again:** the file written last opens, filtered to it (before, `f` cleared the filter).
+- **`f` follows again:** the file the agent wrote last opens, filtered to it (before, `f` cleared the filter).
+  With no agent write in this tab, the folder's file changed last (since 2026-12-12).
 - **`/` then `Esc`** brings back what showed before `/`, the filter included. With following on, that is the file
   written last, filtered.
 - **The filter goes when its file leaves the list,** by `x` or because it was deleted, so the pane never shows

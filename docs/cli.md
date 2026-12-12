@@ -231,20 +231,41 @@ documentation. The files are in `~/.local/state/termos/agents/`.
 
 **The docs pane** is an ordinary pane running `tos docs`, one per tab, 40% of the tab's width:
 - **A header line per file,** newest first. A file that's written again keeps its place.
-- **One file open at a time,** rendered as the finder renders Markdown, and redrawn when the file changes.
+- **One file open at a time, filling the pane:** the title line, the file's header, then its text to the bottom
+  row, with no other header above or below. It's rendered as the finder renders Markdown, and redrawn when the
+  file changes. `Esc` goes back to the list, with that file highlighted; the title line says so (`Esc lists`).
+  [The plan](plans/2026-12-12-docs-pane-open-file-fills.md).
 - **Following:** while the title says `following`, the file written last opens by itself, alone, as if
-  filtered for it: the title reads `/2026-11-27-x.md · 1 of 184 · following · Esc clears`. `Esc` shows every file
-  and goes on following. Opening another file yourself stops following and keeps what shows; `f` starts it again.
+  filtered for it: the title reads `/2026-11-27-x.md · 1 of 184 · following · Esc lists`. `Esc` goes back to the
+  list of every file and goes on following. Opening another file yourself stops following and keeps what shows; `f` starts it again,
+  opening the file the agent wrote last. A Markdown file you write yourself never outranks it, however new; only
+  when no agent has written anything in this tab does `f` open the file changed last.
   [The plan](plans/2026-11-27-docs-pane-follow-filter.md).
 - **Keys:**
-  - `Tab`/`Shift+Tab` move to the next or previous file.
+  - `Tab`/`Shift+Tab` open the next or previous file.
   - `Enter` or a click on a header opens or closes that file.
-  - `j`/`k`, the arrows, `PgUp`/`PgDn`, `g`/`G` and the wheel scroll.
-  - `e` edits the file in a new pane, and `x` drops it from the list.
-  - `/` filters the list, as in the finder: type part of a path, such as `agent`, and only the files whose path
-    has those letters in order show, best match first. The open file closes while you type; `↑`/`↓` move,
-    `Enter` opens the highlighted file and keeps the filter, and `Esc` cancels. With a filter kept, `Esc` clears
-    it, and `f` replaces it with following's. [The plan](plans/2026-11-23-docs-pane-filter.md).
+  - `j`/`k`, the arrows, `PgUp`/`PgDn`, `g`/`G` and the wheel scroll the open file, or with none open, move
+    through the list.
+  - `Esc` goes back from an open file to the list; with a filter kept, a second `Esc` clears it.
+  - `x` drops the highlighted file from the list. (The docs pane doesn't edit files: use the finder, or
+    `tos edit FILE`.)
+  - `Backspace` goes back to what showed before the last change: the open file, the filter and the scroll. It
+    undoes `x`, `Enter`, `Tab`, `f`, `/`, `Esc` and a click on a header, and goes back from the file following
+    opened to the one before it (stopping following). It remembers 50 steps.
+  - `/` filters the list. Type part of a path, such as `agent`: the files whose path has those letters in order
+    show, best match first, as in the finder. Then come the files whose title (first `# ` heading) has the typed
+    words, and the files whose text has them, each with the title or line that matched under its header. The
+    open file stays on screen under a box of the matches; `↑`/`↓` move, `Enter` opens the highlighted file and
+    keeps the filter (a match in the text opens scrolled to it), and `Esc` cancels. `Enter` with no match does
+    nothing. With a filter kept, `Esc` clears it (from an open file, the first `Esc` goes back to the matches),
+    and `f` replaces it with following's.
+    [The plan](plans/2026-11-23-docs-pane-filter.md) and
+    [titles and text](plans/2026-12-12-docs-pane-back-and-search.md).
+  - `t` lists the files by folder: the agent's files on top, then one folded line per folder with its count,
+    then the top folder's own files. `Enter` or a click unfolds a folder; `Tab` passes over folders. A filter, or
+    following's single file, shows as a plain list; `t` again goes back to newest first.
+  - A letter that isn't a key, as in a reply typed into this pane by mistake, says so in the title line:
+    `"i" isn't a key here · ⌫ back · Ctrl+t ← leaves`.
   - `q` closes the pane.
 - **Copying, as in the finder's preview:**
   - **Drag** over the open file to select from one character to another; letting go copies it, and it stays
