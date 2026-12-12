@@ -5,10 +5,11 @@
 //! folder, outside a repository), listed again by a thread of their own.
 //! Text in the open file is selected and copied as in the finder's preview, with the same code (`select.rs`);
 //! being a program, it copies by writing OSC 52, which `tos` passes on to the clipboard.
-//! `/` filters the headers by path, with the finder's matching, and by title and text (`search.rs`). While
-//! following, the file the agent wrote last shows alone, as if filtered for it. `Backspace` goes back to what
-//! showed before, and `t` lists the files by folder. The typed words are highlighted in the file that opens, and
-//! `n` and `N` go through them (`find.rs`, shared with the finder's preview).
+//! In the list, `/` filters the headers by path, with the finder's matching, and by title and text (`search.rs`).
+//! With a file open, `/` finds a word in it, as in the finder's preview: every match is highlighted, and `n` and
+//! `N` go through them (`find.rs`, shared with the preview); a file opened from a match in its text starts so.
+//! While following, the file the agent wrote last shows alone, as if filtered for it. `Backspace` goes back to
+//! what showed before, and `t` lists the files by folder.
 //! Plans: docs/plans/2026-11-17-agent-plan-pane.md, docs/plans/2026-11-21-preview-select-copy.md,
 //! docs/plans/2026-11-23-docs-pane-filter.md, docs/plans/2026-11-27-docs-pane-follow-filter.md,
 //! docs/plans/2026-12-12-docs-pane-back-and-search.md, docs/plans/2026-12-12-find-in-preview-and-docs.md.
@@ -45,9 +46,6 @@ use crate::server::finder::select::{self, Making, Selection};
 use crate::server::finder::view::markdown;
 use crate::{agents, paths};
 
-/// While typing after `/` over an open file, the file's share of the rows; the box of matches takes the rest (an
-/// estimate).
-const BODY_SHARE: (usize, usize) = (2, 3);
 /// The folder is listed again at least this often, and no sooner than this after the last time (estimates).
 const RELIST_EVERY: Duration = Duration::from_secs(20);
 const RELIST_GAP: Duration = Duration::from_secs(2);
@@ -58,9 +56,6 @@ const WALK_DIRS: usize = 1000;
 const WALK_FILES: usize = 1000;
 /// How many steps `Backspace` can go back (an estimate).
 const HISTORY: usize = 50;
-/// Below this many rows, typing after `/` shows the matches in the whole pane rather than in a box over the open
-/// file: a row of matches, a rule, the file's header and a row of it.
-const BOX_MIN_ROWS: usize = 6;
 /// The text is searched once the filter is this long: shorter, nearly every file has it.
 const TEXT_MIN: usize = 2;
 /// The letters that are keys, for the note on those that aren't.
@@ -117,23 +112,32 @@ impl Step {
     }
 }
 
-/// While a filter is typed after `/`: what was showing before, for Esc to bring back. Its open file stays on
-/// screen under the matches.
+/// While a filter is typed after `/` in the list: what was showing before, for Esc to bring back.
 #[derive(Default)]
 struct Typing {
     before: Step,
 }
 
-/// The words typed after `/`, found in the file that opened from them: highlighted, and `n` and `N` go through
-/// them.
+/// The words typed after `/` in the open file, or in the list for the file that opened from them: highlighted,
+/// and `n` and `N` go through them.
 struct Finding {
     path: PathBuf,
     find: Find,
+    /// While they're typed in the open file: what `Esc` puts back.
+    typing: Option<FindTyping>,
     /// The lines they were found in: the file's modification time and the width it was drawn at. `None` until the
     /// file is drawn.
     drawn: Option<(Option<SystemTime>, usize)>,
     /// When it's next drawn, scroll to the first match from this line.
     jump: Option<usize>,
+}
+
+/// While words are typed after `/` in the open file: its scroll position when `/` was pressed, from which each
+/// letter finds the first match, and whether the pane was following, which finding stops.
+#[derive(Debug, Clone, Copy)]
+struct FindTyping {
+    top: usize,
+    following: bool,
 }
 
 /// Why a file's header shows.
@@ -182,11 +186,6 @@ enum Row {
 /// The folder a label is in: `docs/plans` for `docs/plans/x.md`, `` for `README.md`.
 fn folder_of(label: &str) -> &str {
     label.rsplit_once('/').map_or("", |(d, _)| d)
-}
-
-/// A line's text without its styles.
-fn plain(line: &Line) -> String {
-    line.spans.iter().map(|s| s.content.as_ref()).collect()
 }
 
 /// The accordion's state.
@@ -246,11 +245,8 @@ pub struct Docs {
     text_for: String,
     /// The filter whose text search was last asked for; `None` asks again.
     asked: Option<String>,
-    /// The filter's words, found in the file that opened from it.
+    /// The words found in the open file: typed after `/` there, or the filter's, in the file that opened from it.
     find: Option<Finding>,
-    /// While typing over an open file whose text has the typed words: its first line with them. The file is then
-    /// listed after the matches by name and title, ahead of other files' text, so `Enter` finds in it.
-    here: Option<String>,
     /// `t`: the list by folder, each folder folded unless in `unfolded`.
     by_folder: bool,
     unfolded: HashSet<String>,
@@ -533,8 +529,8 @@ impl Docs {
     }
 
     /// The entries whose headers show, in order, and why: all of them; with a filter, those whose path has its
-    /// letters in order (best first), then those whose title has its words, then those whose text has them (while
-    /// typing over an open file that has them, that one first); or the file following opened.
+    /// letters in order (best first), then those whose title has its words, then those whose text has them; or the
+    /// file following opened.
     fn matches(&self) -> Vec<(usize, Why)> {
         if let Some(pin) = &self.pin {
             return self.entries.iter().position(|e| &e.path == pin).map(|i| (i, Why::Name)).into_iter().collect();
@@ -552,11 +548,6 @@ impl Docs {
                 taken.insert(i);
             }
         }
-        if let (Some(line), Some(u)) = (&self.here, self.under())
-            && taken.insert(u)
-        {
-            out.push((u, Why::Text(line.clone())));
-        }
         if self.text_for == self.filter {
             for (i, e) in self.entries.iter().enumerate() {
                 if let Some(line) = self.text_hits.get(&e.path).filter(|_| !taken.contains(&i)) {
@@ -565,12 +556,6 @@ impl Docs {
             }
         }
         out
-    }
-
-    /// While typing after `/` over an open file: that file.
-    fn under(&self) -> Option<usize> {
-        let path = self.typing.as_ref()?.before.open.as_ref()?;
-        self.entries.iter().position(|e| &e.path == path)
     }
 
     /// The list is by folder: `t`, with no filter and not following's single file.
@@ -769,7 +754,7 @@ impl Docs {
         self.asked = None;
     }
 
-    /// `/`: starts typing a filter. The open file stays on screen, under a box of the matches.
+    /// `/` in the list: starts typing a filter.
     fn start_filter(&mut self) {
         let before = self.showing();
         self.typing = Some(Typing { before });
@@ -795,25 +780,20 @@ impl Docs {
             KeyCode::Down => self.move_sel(1),
             KeyCode::Up => self.move_sel(-1),
             // Keep the filter and open the highlighted file. A match in its text highlights the typed words there
-            // and scrolls to the first: from the top, or in the file that was open, from where it was. With no
-            // match, nothing happens: the box says so.
+            // and scrolls to the first. With no match, nothing happens: the list says so.
             KeyCode::Enter => {
                 if let Some((i, why)) = self.matches().into_iter().find(|m| m.0 == self.sel) {
-                    let was_open = self.under() == Some(i);
                     self.typing = None;
-                    self.here = None;
                     self.open = Some(i);
                     let path = self.entries[i].path.clone();
                     if let Why::Text(_) = why {
-                        let from = if was_open { self.scroll.get(&path).copied().unwrap_or(0) } else { 0 };
                         let find = Find::new(&self.filter, &[], 0);
-                        self.find = Some(Finding { path, find, drawn: None, jump: Some(from) });
+                        self.find = Some(Finding { path, find, typing: None, drawn: None, jump: Some(0) });
                     }
                 }
             }
             // Cancel: what was showing before comes back, or with following, the file written last, alone.
             KeyCode::Esc => {
-                self.here = None;
                 let before = self.typing.take().unwrap_or_default().before;
                 if before.following {
                     self.follow();
@@ -832,26 +812,11 @@ impl Docs {
 
     /// The filter changed: the best match is highlighted.
     fn refilter(&mut self) {
-        self.here = self.here_line();
         if let Some(&best) = self.shown().first() {
             self.sel = best;
         }
         self.sel_folder = None;
         self.list_top = 0;
-    }
-
-    /// While typing over an open file: its first line with the typed text, if its text has every typed word.
-    fn here_line(&self) -> Option<String> {
-        if self.filter.trim().chars().count() < TEXT_MIN {
-            return None;
-        }
-        let lines = &self.cache.get(&self.entries[self.under()?].path)?.2;
-        let text: Vec<String> = lines.iter().map(plain).collect();
-        if !search::has_all(&text.join("\n"), &search::words(&self.filter)) {
-            return None;
-        }
-        let first = find::hits(lines, 0, &self.filter).first().copied()?;
-        Some(text[first.line].trim().to_owned())
     }
 
     /// Drops files that no longer exist.
@@ -943,6 +908,62 @@ impl Docs {
         }
     }
 
+    /// `/` with a file open: starts typing what to find in it, from the line at the top. It stops following, as
+    /// selecting does, so the agent's next file doesn't replace this one; `Esc` while typing follows again.
+    fn start_find(&mut self) {
+        let Some(path) = self.open_path().map(Path::to_path_buf) else { return };
+        let typing = FindTyping { top: self.scroll_top(), following: self.following };
+        self.following = false;
+        self.selection = None;
+        self.find = Some(Finding { path, find: Find::default(), typing: Some(typing), drawn: None, jump: None });
+    }
+
+    /// What is being typed after `/` in the open file, if anything.
+    fn find_typing(&self) -> Option<FindTyping> {
+        self.found_here().and_then(|f| f.typing)
+    }
+
+    /// A key while what to find in the open file is typed: each letter finds again and scrolls to the first match
+    /// from where `/` was pressed. `Enter` keeps the matches, `Esc` cancels and scrolls back.
+    fn find_key(&mut self, k: KeyEvent) {
+        let (Some(o), Some(typing)) = (self.open, self.find_typing()) else { return };
+        let path = self.entries[o].path.clone();
+        let Some(mut query) = self.find.as_ref().map(|f| f.find.query().to_owned()) else { return };
+        match k.code {
+            KeyCode::Enter => {
+                if let Some(f) = self.find.as_mut() {
+                    f.typing = None;
+                }
+                if self.find.as_ref().is_some_and(|f| f.find.is_empty()) {
+                    self.find = None;
+                    if !query.trim().is_empty() {
+                        self.note = Some(format!("not found: {} · Esc, then / finds files", query.trim()));
+                    }
+                }
+                return;
+            }
+            KeyCode::Esc => {
+                self.find = None;
+                self.scroll.insert(path, typing.top);
+                self.following = typing.following;
+                return;
+            }
+            KeyCode::Backspace => {
+                query.pop();
+            }
+            KeyCode::Char(c) if !k.modifiers.contains(KeyModifiers::CONTROL) => query.push(c),
+            _ => return,
+        }
+        // Found in the lines as last drawn; drawing at another width finds again.
+        let width = self.body_width.max(1);
+        let lines = self.body(o, width).to_vec();
+        let drawn = (self.cache.get(&path).and_then(|c| c.0), width);
+        let mut found = Find::new(&query, &lines, 0);
+        let to = found.first_from(typing.top).map(|line| find::reveal(line, typing.top, self.body_rows, lines.len()));
+        self.scroll.insert(path.clone(), to.unwrap_or(typing.top));
+        self.find = Some(Finding { path, find: found, typing: Some(typing), drawn: Some(drawn), jump: None });
+    }
+
     pub fn key(&mut self, k: KeyEvent) -> Outcome {
         self.check_selection();
         self.note = None;
@@ -951,6 +972,14 @@ impl Docs {
             self.filter_key(k);
             self.remember(before);
             return Outcome::Redraw;
+        }
+        if self.find_typing().is_some() {
+            self.find_key(k);
+            return Outcome::Redraw;
+        }
+        // Words typed in a file that has since closed.
+        if self.find.as_ref().is_some_and(|f| f.typing.is_some()) {
+            self.find = None;
         }
         let out = self.command(k);
         // Going back isn't itself a step to go back to.
@@ -1023,7 +1052,8 @@ impl Docs {
                 self.toggle_folder(&name);
             }
             KeyCode::Enter if self.sel_shown() => self.toggle(self.sel),
-            KeyCode::Char('/') => self.start_filter(),
+            KeyCode::Char('/') if listing => self.start_filter(),
+            KeyCode::Char('/') => self.start_find(),
             KeyCode::Char('t') => {
                 self.by_folder = !self.by_folder;
                 self.sel_folder = None;
@@ -1188,6 +1218,10 @@ impl Docs {
     }
 
     fn mouse_inner(&mut self, m: MouseEvent) -> Outcome {
+        // While words are typed in the open file, a click ends the typing, keeping what was found, as Enter.
+        if self.find_typing().is_some() && matches!(m.kind, MouseEventKind::Down(_)) {
+            self.find_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        }
         let making = self.selection.as_ref().map(|s| s.sel.making);
         if self.typing.is_some() {
             // While typing after `/`: the wheel moves the highlight, and a click on a match opens it, as Enter.
@@ -1283,10 +1317,14 @@ impl Docs {
             let width = usize::from(area.width).saturating_sub(2).max(1);
             self.prepare_find(o, width, usize::from(area.height).saturating_sub(2));
         }
-        let found = self
-            .found_here()
-            .filter(|_| open.is_some())
-            .map(|f| format!(" /{} · {} · n next · N previous · Esc clears", f.find.query().trim(), f.find.place()));
+        let found = self.found_here().filter(|_| open.is_some()).map(|f| {
+            let query = f.find.query();
+            match f.typing {
+                Some(_) if query.is_empty() => " /▏ · find in this file · Esc cancels".to_owned(),
+                Some(_) => format!(" /{query}▏ · {} · Enter keeps · Esc cancels", f.find.place()),
+                None => format!(" /{} · {} · n next · N previous · Esc clears", query.trim(), f.find.place()),
+            }
+        });
         let esc = if open.is_some() { " · Esc lists" } else { "" };
         let title = match (&self.note, self.selection.as_ref().filter(|s| s.sel.shown()).map(|s| s.sel.making)) {
             (Some(note), _) => format!(" {note}"),
@@ -1332,14 +1370,6 @@ impl Docs {
             for (k, l) in lines.iter().enumerate().take(avail) {
                 buf.set_stringn(area.x, area.y + 1 + k as u16, l, usize::from(area.width), dim);
             }
-            return;
-        }
-        // Typing after `/` with a file open: the matches in a box over its top, the file below it, unchanged.
-        let under = self.typing.as_ref().and_then(|t| t.before.open.as_ref());
-        if let Some(u) =
-            under.and_then(|p| self.entries.iter().position(|e| &e.path == p)).filter(|_| avail >= BOX_MIN_ROWS)
-        {
-            self.draw_box(area, buf, &items, u, now);
             return;
         }
         if items.is_empty() {
@@ -1396,7 +1426,7 @@ impl Docs {
 
     /// Before the open file `o` is drawn `width` columns wide in `rows` rows: what was found is found in its lines
     /// as drawn, and if the file just opened from it, scrolled to. Another file's is dropped, and so is one with no
-    /// match in the lines as drawn (a file opened by its name).
+    /// match in the lines as drawn, unless it's still being typed.
     fn prepare_find(&mut self, o: usize, width: usize, rows: usize) {
         let Some(mut f) = self.find.take() else { return };
         if f.path != self.entries[o].path {
@@ -1408,7 +1438,7 @@ impl Docs {
             f.find.refresh(&lines, 0);
             f.drawn = Some(drawn);
         }
-        if f.find.is_empty() {
+        if f.find.is_empty() && f.typing.is_none() {
             return;
         }
         if let Some(from) = f.jump.take()
@@ -1518,8 +1548,7 @@ impl Docs {
         if is_open {
             style = style.add_modifier(Modifier::BOLD);
         }
-        // While typing, the file under the box isn't highlighted: its match in the box is.
-        if i == self.sel && self.sel_folder.is_none() && !(is_open && self.typing.is_some()) {
+        if i == self.sel && self.sel_folder.is_none() {
             style = style.bg(Color::Indexed(236));
             for x in area.x..area.x + area.width {
                 buf[(x, y)].set_style(style);
@@ -1538,47 +1567,6 @@ impl Docs {
         let width = usize::from(area.width).saturating_sub(4);
         let text = search::snippet(text, &search::words(&self.filter), width);
         buf.set_stringn(area.x + 4, y, text, width, Style::default().fg(Color::DarkGray));
-    }
-
-    /// While typing after `/` with entry `under` open: the matches in a box over the top of the pane, a rule, and
-    /// below it the open file, as it was.
-    fn draw_box(&mut self, area: Rect, buf: &mut Buffer, items: &[Item], under: usize, now: f64) {
-        let dim = Style::default().fg(Color::DarkGray);
-        let avail = usize::from(area.height - 1);
-        // The rows the open file leaves when it keeps its 2/3, at least a few.
-        let box_h = (avail - avail * BODY_SHARE.0 / BODY_SHARE.1).max(3).min(avail - 3);
-        let rows = self.rows(items);
-        if rows.is_empty() {
-            buf.set_stringn(area.x, area.y + 1, " (no match) · Esc cancels", usize::from(area.width), dim);
-        }
-        let start = self.list_start(&rows, items, box_h);
-        for (r, row) in rows.iter().enumerate().skip(start).take(box_h) {
-            let y = area.y + 1 + (r - start) as u16;
-            match row {
-                Row::Item(item) => self.draw_item(buf, area, y, item, now),
-                Row::Note(i, text) => self.draw_note(buf, area, y, *i, text),
-            }
-        }
-        let rule = area.y + 1 + box_h as u16;
-        buf.set_stringn(area.x, rule, "─".repeat(usize::from(area.width)), usize::from(area.width), dim);
-        self.draw_header(buf, area, rule + 1, under, true, false, now);
-        let body_h = avail - box_h - 2;
-        let text_w = usize::from(area.width).saturating_sub(2).max(1);
-        let body = self.body(under, text_w).to_vec();
-        let mut scroll = self.scroll_of(under, &body, body_h);
-        // The typed text, found in the file as it's typed, scrolled to from where the file was. Not kept: `Esc`
-        // leaves the file where it was.
-        let mut live = Find::new(&self.filter, &body, 0);
-        if self.filter.trim().chars().count() < TEXT_MIN {
-            live = Find::default();
-        }
-        if let Some(line) = live.first_from(scroll) {
-            scroll = find::reveal(line, scroll, body_h, body.len());
-        }
-        for (k, line) in body.iter().skip(scroll).take(body_h).enumerate() {
-            buf.set_line(area.x + 2, rule + 2 + k as u16, line, area.width.saturating_sub(2));
-        }
-        live.draw(buf, scroll, 0, area.x + 2, Rect::new(area.x, rule + 2, area.width, body_h as u16));
     }
 }
 
@@ -2050,9 +2038,9 @@ mod tests {
         );
         docs.key(key(KeyCode::Enter));
         assert_eq!(docs.open, Some(0), "notes.md is open");
+        docs.key(key(KeyCode::Esc));
 
-        // `/`: typing narrows the list, in a box over notes.md, which stays on screen below it. Both "agent"
-        // files match, the earlier match first.
+        // `/` in the list: typing narrows it. Both "agent" files match, the earlier match first.
         docs.key(key(KeyCode::Char('/')));
         assert_eq!(docs.open, None);
         assert_eq!(screen(&mut docs, 40, 8)[0], " /▏ · 4 of 4 · Enter opens · Esc cancels");
@@ -2062,11 +2050,10 @@ mod tests {
         assert!(rows[1].starts_with("▸ docs/plans/agent-pane.md"), "{rows:?}");
         assert!(rows[2].starts_with("▸ docs/findings/agent-hooks.md"), "{rows:?}");
         assert_eq!(rows[3], "", "{rows:?}");
-        assert!(rows[4].starts_with('─') && rows[5].starts_with("▾ notes.md"), "{rows:?}");
         assert_eq!(docs.sel, 1, "the best match is highlighted");
         // Every letter types, q included; Enter with no match does nothing; Backspace takes the letter back.
         assert_eq!(typed(&mut docs, "q"), [Outcome::Redraw]);
-        assert_eq!(screen(&mut docs, 50, 8)[1], " (no match) · Esc cancels");
+        assert_eq!(screen(&mut docs, 50, 8)[1], " (no match)");
         docs.key(key(KeyCode::Enter));
         assert!(docs.typing.is_some());
         docs.key(key(KeyCode::Backspace));
@@ -2110,6 +2097,14 @@ mod tests {
         let mut list = list_line(&w.join("a.md"), w, 990.0) + &list_line(&w.join("b.md"), w, 991.0);
         docs.ingest(&list);
         assert_eq!((docs.open, docs.following), (Some(0), true), "b.md, followed");
+        // `/` over the open file finds in it, and stops following; Esc follows again.
+        docs.key(key(KeyCode::Char('/')));
+        typed(&mut docs, "a");
+        assert_eq!((docs.open, docs.following), (Some(0), false));
+        docs.key(key(KeyCode::Esc));
+        assert_eq!((docs.open, docs.following, docs.find.is_none()), (Some(0), true, true));
+        // From the list, `/` filters it.
+        docs.key(key(KeyCode::Esc));
         docs.key(key(KeyCode::Char('/')));
         typed(&mut docs, "a");
         assert_eq!((docs.open, docs.following), (None, false));
@@ -2123,15 +2118,16 @@ mod tests {
         docs.key(key(KeyCode::Esc));
         assert_eq!(labels(&docs), ["c.md", "b.md", "a.md"]);
         assert_eq!((docs.open, docs.following), (Some(0), true));
-        // Without following, Esc brings back the file that was open. (Esc first shows every header, not only
-        // c.md, so that Tab can move to b.md.)
+        // Without following, Esc brings back what showed: the list. (Esc first shows every header, not only c.md,
+        // so that Tab can move to b.md.)
         docs.key(key(KeyCode::Esc));
         docs.key(key(KeyCode::Tab));
         assert_eq!((docs.open, docs.following), (Some(1), false), "b.md");
+        docs.key(key(KeyCode::Esc));
         docs.key(key(KeyCode::Char('/')));
         typed(&mut docs, "a");
         docs.key(key(KeyCode::Esc));
-        assert_eq!((docs.open, docs.following), (Some(1), false));
+        assert_eq!((docs.open, docs.following), (None, false));
     }
 
     #[test]
@@ -2180,10 +2176,10 @@ mod tests {
         docs.key(key(KeyCode::Char('f')));
         assert_eq!(screen(&mut docs, 60, 8)[0], " /README.md · 1 of 4 · following · Esc lists");
 
-        // `/` then Esc brings it back, following or not.
+        // `/` finds in the open file; Esc brings back what showed, following or not.
         docs.key(key(KeyCode::Char('/')));
         typed(&mut docs, "notes");
-        assert_eq!(docs.shown().len(), 1);
+        assert_eq!(screen(&mut docs, 60, 8)[0], " /notes▏ · no match · Enter keeps · Esc cancels");
         docs.key(key(KeyCode::Esc));
         assert_eq!(screen(&mut docs, 60, 8)[0], " /README.md · 1 of 4 · following · Esc lists");
         docs.key(key(KeyCode::Tab));
@@ -2346,12 +2342,12 @@ mod tests {
         assert_eq!(rows[0], " /selecting▏ · 1 of 3 · Enter opens · Esc cancels");
         assert!(rows[1].starts_with("▸ docs/plans/preview-select-copy.md"), "{rows:?}");
         assert_eq!(rows[2], "    Selecting and copying text in the preview");
-        // Esc: following is on, so the newest file opens, README.md.
+        // Esc: following is on, so the newest file opens, README.md. Esc again lists the files.
         docs.key(key(KeyCode::Esc));
         assert_eq!(docs.open, Some(0));
+        docs.key(key(KeyCode::Esc));
 
-        // "clipboard" is in no path and no title, but in two files' text: each shows with its line, in a box over
-        // README.md.
+        // "clipboard" is in no path and no title, but in two files' text: each shows with its line.
         docs.key(key(KeyCode::Char('/')));
         typed(&mut docs, "clipboard");
         settle(&mut docs);
@@ -2361,7 +2357,6 @@ mod tests {
         assert_eq!(rows[2], "    The pane passes OSC 52 to your terminal's clipboard.");
         assert!(rows[3].starts_with("▸ docs/plans/preview-select-copy.md"), "{rows:?}");
         assert_eq!(rows[4], "    It copies to the clipboard.");
-        assert!(rows[6].starts_with('─') && rows[7].starts_with("▾ README.md"), "{rows:?}");
 
         // Enter on the plan opens it scrolled to that line, below its 30 steps, the word highlighted, and keeps the
         // filter: the first Esc clears the highlight, showing the filter again.
@@ -2408,19 +2403,28 @@ mod tests {
         docs.toggle(open);
         screen(&mut docs, 50, 20);
 
-        // Typing: the open file is the first match in the text, with its line; under the box, the word is
-        // highlighted as it's typed, and the file scrolls to it.
+        // `/` with a file open finds in it, not among the files, though needles/list.md is named after the word.
+        // As it's typed, the file scrolls to the first match and the title counts them.
+        docs.key(key(KeyCode::Char('/')));
+        assert_eq!(screen(&mut docs, 50, 20)[0], " /▏ · find in this file · Esc cancels");
+        typed(&mut docs, "needle");
+        let rows = screen(&mut docs, 50, 20);
+        assert!(rows[0].starts_with(" /needle▏ · match 1 of 3 · Enter keeps · Esc"), "{rows:?}");
+        assert!(rows[1].starts_with("▾ open.md") && rows[4].contains("needle 10"), "{rows:?}");
+        // Esc while typing puts the file back where it was, at its top.
+        docs.key(key(KeyCode::Esc));
+        let rows = screen(&mut docs, 50, 20);
+        assert_eq!(rows[0], " docs · 3 · f follows · Esc lists");
+        assert!(rows[2].contains("line 0"), "{rows:?}");
+        // Enter with no match says so, and how to find files instead.
+        docs.key(key(KeyCode::Char('/')));
+        typed(&mut docs, "zzz");
+        docs.key(key(KeyCode::Enter));
+        assert_eq!(screen(&mut docs, 50, 20)[0], " not found: zzz · Esc, then / finds files");
+
+        // `/needle` and Enter: the three matches stay highlighted, the first current.
         docs.key(key(KeyCode::Char('/')));
         typed(&mut docs, "needle");
-        settle(&mut docs);
-        let rows = screen(&mut docs, 50, 20);
-        assert!(rows[1].starts_with("▸ needles/list.md"), "a match by name comes first: {rows:?}");
-        assert!(rows[2].starts_with("▸ open.md") && rows[3] == "    needle 10", "{rows:?}");
-        assert!(rows[4].starts_with("▸ other.md"), "{rows:?}");
-        assert!(rows.iter().skip(8).any(|r| r.contains("needle 10")), "{rows:?}");
-
-        // Enter on it: it stays, its three matches highlighted, the first current.
-        docs.key(key(KeyCode::Down));
         docs.key(key(KeyCode::Enter));
         assert_eq!(docs.open, Some(open));
         let area = Rect::new(0, 0, 50, 20);

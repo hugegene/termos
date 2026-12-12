@@ -6,6 +6,11 @@
 [what the docs pane lists here, and what `/` finds](../findings/2026-12-12-docs-pane-contents.md)
 
 **Changes:**
+- **2026-12-12, after 0.4.14, the box over the open file is gone.** With a file open, `/` now finds a word in that
+  file, as in the finder's preview. It no longer finds files in a box over it; for that, `Esc` back to the list,
+  then `/`. Stray keys after `/` still leave the open file on screen, and `Esc` puts it back as it was. See
+  [finding a word](2026-12-12-find-in-preview-and-docs.md), first entry under Changes. The text below still
+  describes the box, as built then.
 - **2026-12-12, while building,** a few details differ from the proposal below, which has been updated to match:
   - **By folder,** the top folder's own files (`README.md`, `CLAUDE.md`) are listed after the folders, as in a
     file manager, rather than folded under a "(top folder)" line.

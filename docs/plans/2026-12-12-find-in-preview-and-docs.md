@@ -1,11 +1,20 @@
 # Finding a word in the finder's preview and in the docs pane's open file
 
-**Status:** built (2026-12-12). The user answered "yes" to writing the plan and "build after the plan" ·
+**Status:** built (2026-12-12), and changed the same day after 0.4.14: see the first entry under Changes. The user
+answered "yes" to writing the plan and "build after the plan", and "yes" to the change ·
 **Date:** 2026-12-12 · **Related:** [selecting and copying in the preview](2026-11-21-preview-select-copy.md),
 [the docs pane's `/` by title and text](2026-12-12-docs-pane-back-and-search.md) · **Finding:**
 [which keys are free, and what the panes draw](../findings/2026-12-12-find-keys-and-preview-lines.md)
 
 **Changes:**
+- **2026-12-12, after 0.4.14: in the docs pane, `/` with a file open finds in that file only,** exactly as in
+  the finder's preview. To find files, `Esc` back to the list, then `/`. The user asked how to find a word in the
+  single file the pane was showing. What 0.4.14 built didn't work in practice: `/` over an open file still
+  searched every file, and the open file came after every file whose path or title matched. Ordinary words match
+  paths often: in this repository's 192 Markdown files, "scroll" matches 11 paths and "finder" 30
+  ([finding](../findings/2026-12-12-docs-pane-words-match-paths.md)). So `/scroll` `Enter` opened another file.
+  The box of files over the open file goes. The text below describes the change; the option it replaces is under
+  Options considered.
 - **2026-12-12, while building,** a few details differ from the first draft; the text below has been updated to
   match:
   - **The docs pane highlights only in a file opened from a match in its text.** A file opened by its path or
@@ -27,18 +36,18 @@ On 2026-12-12 the user asked: "on finder preview and doc plane, can i search for
 
 | Key | Finder's preview | Docs pane, file open |
 |---|---|---|
-| `/` | find in the preview; every match is highlighted as you type | as today: finds files; the open file's matches are highlighted under the box as you type |
-| `Enter` | keep the matches | as today: open the highlighted file; a match in its text is now highlighted |
+| `/` | find in the preview; every match is highlighted as you type | the same, in the open file. From the list, as before: finds files |
+| `Enter` | keep the matches | keep the matches. From the list: open the highlighted file; a match in its text is now highlighted |
 | `n` / `N` | next / previous match, round to the start at the end | the same |
-| `Esc` | while typing: cancel and scroll back; after: clear the highlights; then, as today, focus the list | clear the highlights; then, as today, list the files |
+| `Esc` | while typing: cancel and scroll back; after: clear the highlights; then, as today, focus the list | the same; then, as today, list the files |
 
 - **What matches:** the typed text, case ignored. If the text has several words and they never appear together
   in that order, each word is matched on its own, as the docs pane's file search does.
 - **Which matches show:** every match is yellow, and the current one is orange. The header says where you are:
   `/osc 52 · match 2 of 3`.
-- **The docs pane, with a file open:** the open file now comes right after the matches by name and title, and
-  before other files' matches in the text. So `/osc 52` `Enter` stays in the open file and finds it there, unless
-  a file is named like it.
+- **The docs pane, with a file open:** `/` finds only in that file. Finding files is `/` from the list, so `Esc`
+  first. Finding stops following, as selecting does, so the agent's next file doesn't replace the one you're
+  reading; `f` follows again.
 - **The code is shared:** one new file, `crates/tos/src/server/finder/find.rs`, used by both panes, as
   `select.rs` is for selecting.
 
@@ -71,24 +80,23 @@ On 2026-12-12 the user asked: "on finder preview and doc plane, can i search for
 other Markdown files have it too.
 
 ```
-┌─ docs pane ───────────────────────────────────────────────┐
-│ /osc 52▏ · 0 of 189 · 16 in the text · Enter opens · Esc … │
-│ ▸ docs/plans/2026-11-21-preview-select-copy.md     ◀ 1.   │  the open file, first among text matches
-│     …copies with [OSC 52], which tos passes on…            │
-│ ▸ docs/cli.md                                             │
-│ ──────────────────────────────────────────────────────────│
-│ ▾ docs/plans/2026-11-21-preview-select-copy.md            │
-│   … highlighted live, scrolled to the first match …       │
-└───────────────────────────────────────────────────────────┘
-1. Enter: the box closes; the file stays, its 3 matches highlighted:  /osc 52 · match 1 of 3 · n next · N previous · Esc clears
-2. n, n: "match 2 of 3", "match 3 of 3"; n again goes round to "match 1 of 3"
-3. Esc clears the highlights; a second Esc lists the files, as today
+1. press /, type osc 52      ┌─ docs pane ─────────────────────────────────────────────────┐
+                             │ /osc 52▏ · match 1 of 3 · Enter keeps · Esc cancels         │
+                             │ ▾ docs/plans/2026-11-21-preview-select-copy.md               │
+                             │   … copies with [OSC 52], which tos passes on …              │  [ ] current: orange
+                             │   … {OSC 52} sequence …                                      │  { } others: yellow
+                             └──────────────────────────────────────────────────────────────┘
+2. Enter keeps them:  /osc 52 · match 1 of 3 · n next · N previous · Esc clears
+3. n, n: "match 2 of 3", "match 3 of 3"; n again goes round to "match 1 of 3"
+4. Esc clears the highlights; a second Esc lists the files, as today
 ```
 
-- **From the list,** with nothing open, `/osc 52` `Enter` on `docs/cli.md` opens it at the first match, as
-  today, now highlighted, with `n` to go on.
-- **`/agent` from an open file** still opens `docs/plans/2026-11-17-agent-plan-pane.md`: a match by name comes
-  first. It opens without highlights, since it matched by its path, not its text.
+- **While typing,** the file jumps to the first match at or below the top line when you pressed `/`. `Esc` while
+  typing puts it back there. `Enter` with no match says `not found: osc 52 · Esc, then / finds files`.
+- **From the list,** with nothing open, `/osc 52` finds files, as before. `Enter` on `docs/cli.md` opens it at the
+  first match, highlighted, with `n` to go on.
+- **`/agent` from the list** opens `docs/plans/2026-11-17-agent-plan-pane.md`: a match by name comes first. It
+  opens without highlights, since it matched by its path, not its text.
 
 ## How the parts fit
 
@@ -110,7 +118,7 @@ are built from the same source, so `find.rs` goes in both, as `select.rs` and `m
                                                                                                   │
                                           ┌─ docs pane: `tos docs`, its own process ─────────────▼──┐
                                           │   4b. Docs::key → find.rs over the open file's lines     │
-                                          │   5b. draw_open / draw_box: lines, highlights, selection │
+                                          │   5b. draw_open: lines, highlights, selection            │
                                           └──────────────────────────────────────────────────────────┘
 ```
 
@@ -132,12 +140,17 @@ are built from the same source, so `find.rs` goes in both, as `select.rs` and `m
 
 ## Options considered
 
-- **In the docs pane, `/` with a file open searches only that file,** as in `less`, and the box of files goes.
-  This is simpler, but it drops the box built earlier today: going to another file would need `Esc` first.
+- **Chosen after 0.4.14: in the docs pane, `/` with a file open searches only that file,** as in `less`, and the
+  box of files goes. Going to another file needs `Esc` first.
+- **Built in 0.4.14, then dropped: `/` with a file open finds files, in a box over the open file.** The open file
+  came right after the files whose path or title matched, and before other files' matches in the text. It looked
+  right in the tests, whose words ("clipboard", "osc 52") match no path, but ordinary words do: "scroll" matches
+  11 of this repository's 192 paths ([finding](../findings/2026-12-12-docs-pane-words-match-paths.md)). And a file
+  whose own path or title had the word opened without highlights.
 - **A second key for finding in the open file,** such as `?` or `Ctrl+f`. In copy mode `?` is backward search
   and `Ctrl+f` is page down, and the docs pane would have two search keys to tell apart.
 - **The open file always first in the box.** Then `/readme` `Enter` from an open file that mentions readme
-  would stay there instead of opening `README.md`, which breaks what `/` does today.
+  would stay there instead of opening `README.md`, and there would be two ways to read one key.
 - **Keep the search when the finder moves to another file,** as Vim keeps its pattern, so browsing highlights
   the word in every file. That could surprise: nothing else in the preview outlives the file. It can be added
   later if wanted.
@@ -172,5 +185,9 @@ are built from the same source, so `find.rs` goes in both, as `select.rs` and `m
 
    Update its unit tests and add new ones.
 4. **Docs:** the keys in `docs/cli.md` (the docs pane) and `README.md` (the finder).
-5. **Checks:** `cargo fmt -p tos -p finder-core`, `cargo clippy --no-deps -p tos -p finder-core --all-targets -- -D
+5. **After 0.4.14, the docs pane's `/` with a file open** (`crates/tos/src/docsview.rs`): typing, `Enter`,
+   `Esc` and `Backspace` as in the finder's preview, the title line while typing, stopping following; remove the
+   box over the open file (`draw_box`, the open file's place among the matches). Update the unit tests, the
+   end-to-end tests, `docs/cli.md` and `README.md`.
+6. **Checks:** `cargo fmt -p tos -p finder-core`, `cargo clippy --no-deps -p tos -p finder-core --all-targets -- -D
    warnings`, `cargo test --workspace`.

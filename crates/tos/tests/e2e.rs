@@ -2468,18 +2468,25 @@ fn docs_pane_lists_the_repository() {
     s.send(b"\r");
     s.wait_until("the guide, open again", |t| t.contains("How to use it.") && t.contains("Esc lists"));
 
-    // docs/plans/2026-12-12-docs-pane-back-and-search.md: typing after `/` keeps the guide open, under a box of
-    // matches. "use it" is only in the guide's text; "repository" only in README.md's title.
+    // docs/plans/2026-12-12-find-in-preview-and-docs.md: with the guide open, `/` finds in it as you type, and
+    // Enter keeps what it found.
     s.send(b"/use it");
-    s.wait_until("a match in the text", |t| t.contains("/use it▏ · 0 of 2 · 1 in the text"));
+    s.wait_until("a match in the guide", |t| t.contains("/use it▏ · match 1 of 1"));
+    s.send(b"\r");
+    s.wait_until("kept", |t| t.contains("/use it · match 1 of 1 · n next"));
+    // Esc clears it, and Esc again lists the files, where `/` finds files: "repository" is only in README.md's
+    // title (docs/plans/2026-12-12-docs-pane-back-and-search.md).
     s.send(b"\x1b");
+    s.wait_until("cleared", |t| t.contains("How to use it.") && t.contains("docs · 2 · f follows · Esc lists"));
+    s.send(b"\x1b");
+    s.wait_until("the list", |t| t.contains("▸ docs/guide.md"));
     s.send(b"/repository");
-    s.wait_until("a match by title, over the open guide", |t| {
-        t.contains("/repository▏ · 1 of 2") && t.contains("The repository") && t.contains("How to use it.")
-    });
+    s.wait_until("a match by title", |t| t.contains("/repository▏ · 1 of 2") && t.contains("The repository"));
     s.send(b"\r");
     s.wait_until("README.md, open", |t| t.contains("/repository · 1 of 2 · Esc lists"));
-    // Backspace goes back: the guide, with no filter.
+    // Backspace goes back: the list with no filter, then the guide.
+    s.send(b"\x7f");
+    s.wait_until("the list again", |t| t.contains("▸ docs/guide.md") && t.contains("docs · 2 · f follows"));
     s.send(b"\x7f");
     s.wait_until("the guide again", |t| t.contains("How to use it.") && t.contains("docs · 2 · f follows · Esc lists"));
 }

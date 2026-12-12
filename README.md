@@ -167,8 +167,8 @@ fullscreen; to pass it on, add `keybind = ctrl+enter=unbind` to its config.
   `$VISUAL` or `$EDITOR`, else `vi` (`Esc` `:wq`), each with its own keys. tos says once how to install Neovim.
   `TOS_EDITOR` picks any editor.
 - **Finding a word:** `/` in the preview finds in it as you type, highlighting every match; `Enter` keeps them,
-  `n` and `N` go to the next and previous, and `Esc` clears them. Case is ignored. The docs pane does the same in a
-  file opened from `/`.
+  `n` and `N` go to the next and previous, and `Esc` clears them. Case is ignored. The docs pane does the same in
+  its open file.
 - **Copying:** drag over a preview to select text; letting go copies it, and `Ctrl+c` copies it again. `v`
   selects whole lines from the keyboard: `j`/`k` extend, `y` or `Ctrl+c` copies, `Esc` cancels. A code file's line
   numbers aren't copied, and Markdown copies as shown (`E` opens the source).
