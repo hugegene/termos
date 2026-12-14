@@ -12,7 +12,8 @@
 //! what showed before, and `t` lists the files by folder.
 //! Plans: docs/plans/2026-11-17-agent-plan-pane.md, docs/plans/2026-11-21-preview-select-copy.md,
 //! docs/plans/2026-11-23-docs-pane-filter.md, docs/plans/2026-11-27-docs-pane-follow-filter.md,
-//! docs/plans/2026-12-12-docs-pane-back-and-search.md, docs/plans/2026-12-12-find-in-preview-and-docs.md.
+//! docs/plans/2026-12-12-docs-pane-back-and-search.md, docs/plans/2026-12-12-find-in-preview-and-docs.md,
+//! docs/plans/2026-12-14-docs-pane-drag-scroll.md.
 
 mod search;
 
@@ -23,7 +24,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::{fs, thread};
 
 use anyhow::Context;
@@ -58,6 +59,8 @@ const WALK_FILES: usize = 1000;
 const HISTORY: usize = 50;
 /// The text is searched once the filter is this long: shorter, nearly every file has it.
 const TEXT_MIN: usize = 2;
+/// A selection held at the open file's top or bottom edge scrolls it one line this often (an estimate).
+const EDGE_SCROLL_EVERY: Duration = Duration::from_millis(50);
 /// The letters that are keys, for the note on those that aren't.
 const KEYS: &str = "qvVjkgGfxtynN/ ";
 
@@ -110,6 +113,16 @@ impl Step {
     fn same(&self, other: &Step) -> bool {
         self.open == other.open && self.filter == other.filter && self.pin == other.pin
     }
+}
+
+/// A mouse selection dragged to the open file's top or bottom edge: where the pointer is, which way the file
+/// scrolls (-1 up, 1 down), and when it scrolls next.
+#[derive(Debug, Clone, Copy)]
+struct Edge {
+    col: u16,
+    row: u16,
+    dir: isize,
+    next: Instant,
 }
 
 /// While a filter is typed after `/` in the list: what was showing before, for Esc to bring back.
@@ -217,6 +230,8 @@ pub struct Docs {
     body_width: usize,
     /// Text selected in the open section.
     selection: Option<Selected>,
+    /// The mouse selection is held at the open section's top or bottom edge, scrolling it.
+    edge: Option<Edge>,
     /// Said in the title line until the next key: why nothing was copied.
     note: Option<String>,
     /// The folder whose Markdown files are listed: the git repository the pane is in, or the pane's folder.
@@ -1223,6 +1238,9 @@ impl Docs {
             self.find_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
         }
         let making = self.selection.as_ref().map(|s| s.sel.making);
+        if !matches!(m.kind, MouseEventKind::Drag(MouseButton::Left)) {
+            self.edge = None;
+        }
         if self.typing.is_some() {
             // While typing after `/`: the wheel moves the highlight, and a click on a match opens it, as Enter.
             match m.kind {
@@ -1254,16 +1272,9 @@ impl Docs {
                     self.start_selection(Selection::press(at));
                 }
             }
-            // Dragging above or below the open section scrolls it.
+            // Dragging to the open section's top or bottom edge scrolls it.
             MouseEventKind::Drag(MouseButton::Left) if making == Some(Making::Mouse) => {
-                if m.row < self.body_area.y {
-                    self.scroll_by(-1);
-                } else if m.row >= self.body_area.bottom() {
-                    self.scroll_by(1);
-                }
-                if let (Some(at), Some(s)) = (self.point_at(m.column, m.row, true), self.selection.as_mut()) {
-                    s.sel.drag(at);
-                }
+                self.drag_to(m.column, m.row, Instant::now());
             }
             MouseEventKind::Up(MouseButton::Left) if making == Some(Making::Mouse) => {
                 let shown = self.selection.as_ref().is_some_and(|s| s.sel.shown());
@@ -1280,6 +1291,52 @@ impl Docs {
             _ => {}
         }
         Outcome::Redraw
+    }
+
+    /// The mouse selection is dragged to screen cell (`col`, `row`) at `now`: its end moves there. Above the open
+    /// section's text, or on its last row or below, the section scrolls a line: at once on reaching the edge, then
+    /// every `EDGE_SCROLL_EVERY` while the pointer stays there (`edge_tick`). The last row counts as the edge
+    /// because the server clamps the rows it sends to the pane, so a pointer below the pane comes as its last row.
+    fn drag_to(&mut self, col: u16, row: u16, now: Instant) {
+        let a = self.body_area;
+        let dir = match () {
+            _ if self.body_rows == 0 => 0,
+            _ if row < a.y => -1,
+            _ if row + 1 >= a.bottom() => 1,
+            _ => 0,
+        };
+        let held = self.edge.take().filter(|e| e.dir == dir);
+        if dir != 0 {
+            let due = held.map_or(now, |e| e.next);
+            if now < due {
+                self.edge = Some(Edge { col, row, dir, next: due });
+            } else {
+                let top = self.scroll_top();
+                self.scroll_by(dir);
+                // At the file's end or top, nothing more to scroll: no timer.
+                if self.scroll_top() != top {
+                    self.edge = Some(Edge { col, row, dir, next: now + EDGE_SCROLL_EVERY });
+                }
+            }
+        }
+        if let (Some(at), Some(s)) = (self.point_at(col, row, true), self.selection.as_mut()) {
+            s.sel.drag(at);
+        }
+    }
+
+    /// When the mouse selection held at the open section's edge scrolls next, if it's held there.
+    pub fn edge_due(&self) -> Option<Instant> {
+        let making = self.selection.as_ref().map(|s| s.sel.making);
+        self.edge.filter(|_| making == Some(Making::Mouse)).map(|e| e.next)
+    }
+
+    /// The pointer stayed at the edge until `now`: the section scrolls on, as for a drag to the same cell.
+    pub fn edge_tick(&mut self, now: Instant) {
+        self.check_selection();
+        match (self.edge_due(), self.edge) {
+            (Some(_), Some(e)) => self.drag_to(e.col, e.row, now),
+            _ => self.edge = None,
+        }
     }
 
     /// The open file's lines at `width`, rendered again only when the file or the width changed.
@@ -1692,7 +1749,18 @@ pub fn run(list: PathBuf) -> anyhow::Result<()> {
             let area = f.area();
             docs.draw(area, f.buffer_mut(), now_secs());
         })?;
-        let mut msg = rx.recv()?;
+        // While a selection is held at the open file's edge, it scrolls on without a mouse event.
+        let mut msg = match docs.edge_due() {
+            Some(due) => match rx.recv_timeout(due.saturating_duration_since(Instant::now())) {
+                Ok(msg) => msg,
+                Err(RecvTimeoutError::Timeout) => {
+                    docs.edge_tick(Instant::now());
+                    continue;
+                }
+                Err(e @ RecvTimeoutError::Disconnected) => return Err(e.into()),
+            },
+            None => rx.recv()?,
+        };
         loop {
             match msg {
                 Msg::Term(Event::Key(k)) if k.kind != KeyEventKind::Release => match docs.key(k) {
@@ -1874,6 +1942,60 @@ mod tests {
         docs.key(key(KeyCode::Esc));
         assert!(docs.selection.is_none());
         assert_eq!(docs.key(ctrl_c), Outcome::Redraw);
+    }
+
+    /// Thirty short paragraphs: rendered line `2k` is `line{k:02}`, and the lines between are blank.
+    fn long_text() -> String {
+        (0..30).map(|i| format!("line{i:02}\n\n")).collect()
+    }
+
+    #[test]
+    fn dragging_to_the_bottom_edge_scrolls_while_held() {
+        // 40 by 10: the title, the header, and the text on rows 2 to 9.
+        let (_dir, mut docs, rows) = one_file(&long_text());
+        let left = MouseButton::Left;
+        let (x, y) = cell_of(&rows, "line01");
+        docs.mouse(mouse_at(MouseEventKind::Down(left), x, y));
+        // The server sends a pointer below the pane as its last row, 9: the file scrolls a line at once.
+        docs.mouse(mouse_at(MouseEventKind::Drag(left), 39, 9));
+        assert_eq!(docs.scroll_top(), 1);
+        let due = docs.edge_due().expect("held at the edge");
+        // Before it's due, nothing; then each tick scrolls a line, with no mouse event.
+        docs.edge_tick(due - Duration::from_millis(1));
+        assert_eq!(docs.scroll_top(), 1);
+        for k in 0..20 {
+            docs.edge_tick(due + EDGE_SCROLL_EVERY * k);
+        }
+        assert_eq!(docs.scroll_top(), 21);
+        // Back in the text, the scrolling stops, and the selection's end follows the pointer: line 26 is line13.
+        docs.mouse(mouse_at(MouseEventKind::Drag(left), 39, 7));
+        assert!(docs.edge_due().is_none());
+        docs.edge_tick(due + EDGE_SCROLL_EVERY * 100);
+        assert_eq!(docs.scroll_top(), 21);
+        let want = (1..=13).map(|i| format!("line{i:02}")).collect::<Vec<_>>().join("\n\n");
+        assert_eq!(docs.mouse(mouse_at(MouseEventKind::Up(left), 39, 7)), Outcome::Copy(want));
+        assert!(docs.edge_due().is_none());
+    }
+
+    #[test]
+    fn dragging_onto_the_header_scrolls_up_and_stops_at_the_top() {
+        let (_dir, mut docs, _) = one_file(&long_text());
+        docs.scroll_by(4);
+        let rows = screen(&mut docs, 40, 10);
+        let left = MouseButton::Left;
+        let (x, y) = cell_of(&rows, "line04");
+        docs.mouse(mouse_at(MouseEventKind::Down(left), x, y));
+        docs.mouse(mouse_at(MouseEventKind::Drag(left), x, 1));
+        assert_eq!(docs.scroll_top(), 3);
+        let due = docs.edge_due().expect("held at the edge");
+        for k in 0..10 {
+            docs.edge_tick(due + EDGE_SCROLL_EVERY * k);
+        }
+        assert_eq!(docs.scroll_top(), 0);
+        assert!(docs.edge_due().is_none(), "at the top, the timer stops");
+        // From the top of the file to where the drag started, at the "l" of line04.
+        let Outcome::Copy(text) = docs.mouse(mouse_at(MouseEventKind::Up(left), x, 1)) else { panic!("no copy") };
+        assert_eq!(text, "line00\n\nline01\n\nline02\n\nline03\n\nl");
     }
 
     #[test]

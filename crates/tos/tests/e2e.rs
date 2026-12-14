@@ -2589,3 +2589,31 @@ fn drag_in_the_docs_pane_copies() {
     });
     assert!(env.panes().iter().any(|p| p["kind"] == "docs"), "Ctrl+c and y never close the docs pane");
 }
+
+/// A drag held below the docs pane, on the status bar, scrolls the open file with no more mouse events, and the
+/// selection runs past the first screen. Plan: docs/plans/2026-12-14-docs-pane-drag-scroll.md.
+#[test]
+fn drag_held_below_the_docs_pane_scrolls_it() {
+    let env = Env::new("e2e-docsedge");
+    let work = env.root.join("work");
+    fs::create_dir_all(&work).unwrap();
+    let plan: String = (0..60).map(|i| format!("Step {i:02} done.\n\n")).collect();
+    fs::write(work.join("plan.md"), plan).unwrap();
+    let s = env.attach(120, 30);
+    s.wait_for("$");
+    let agent = env.focused();
+    let write =
+        serde_json::json!({"cwd": work, "tool_name": "Write", "tool_input": {"file_path": work.join("plan.md")}});
+    run_hook(&env, agent, "claude", &write);
+    let text = s.wait_for("Step 01 done.");
+    assert!(!text.contains("Step 30"), "the plan is longer than the pane");
+    let (row, line) = text.lines().enumerate().find(|(_, l)| l.contains("Step 01")).unwrap();
+    let (x0, y0) = (line[..line.find("Step 01").unwrap()].chars().count() + 1, row + 1);
+    // Press on "Step 01" and drag once, onto the status bar (row 30) at the right edge, so lines are taken whole;
+    // then hold still there.
+    s.send(format!("\x1b[<0;{x0};{y0}M\x1b[<32;120;30M").as_bytes());
+    s.wait_for("Step 30 done.");
+    s.send(b"\x1b[<0;120;30m");
+    let clip = wait("clipboard", || s.proxy.clipboard.lock().unwrap().last().cloned());
+    assert!(clip.starts_with("Step 01 done.\n\nStep 02") && clip.contains("Step 30 done."), "{clip}");
+}

@@ -283,7 +283,8 @@ documentation. The files are in `~/.local/state/termos/agents/`.
   - `q` closes the pane.
 - **Copying, as in the finder's preview:**
   - **Drag** over the open file to select from one character to another; letting go copies it, and it stays
-    highlighted until `Esc`.
+    highlighted until `Esc`. Dragging to the last row or below, or onto the header above the text, scrolls the
+    file, and it keeps scrolling while you hold the button there.
   - **`v` or `V`** selects whole lines from the top of the screen. `j`/`k` extend them, and `y`, `Ctrl+c` or
     `Enter` copy them.
   - **`Ctrl+c`** copies the selection again; it never closes the pane.
