@@ -113,7 +113,7 @@ the tour marks as highlights changes, plus their speeds.
 2. **1.6–9.9 s:** `Ctrl+t` `n`, `tos claude`, and the prompt, sped up. Claude works (13.5 s, shown at 7×), and
    `plan.md` opens on its own in the docs pane on the right, rendered. "Done" stays for 2.6 s.
 3. **9.9–18 s:** `V` `j` `y` in the docs pane copy the plan's title and first step (`copied 234 characters`);
-   `Ctrl+Shift+v` twice pastes them into Claude's prompt. At 1.5× to 2× it takes about 8 s, down from 13 s.
+   `Ctrl+Shift+v` twice pastes them into Claude's prompt. At 1.5× to 2× it takes 8.4 s, down from 10.0 s (measured from when each caption starts).
 4. **18–23 s:** `Ctrl+t` `Tab` to the finder; `/plan` finds `plan.md`, rendered.
 5. **23–33 s:** `index.html` edited in Neovim inside the preview, a PDF page as an image (from 28.7 s), then the
    picture (from 30.9 s).

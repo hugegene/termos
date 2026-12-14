@@ -298,7 +298,7 @@ def claude(d, folder):
     time.sleep(3.5)
 
     # The short animation takes the docs pane's copy and paste, and the way back to the finder, sped up 1.5× to
-    # 2×: they're the companion's point, but on 2026-11-21 they took 13 s of it.
+    # 2×: they're the companion's point, but on 2026-11-21 they took 10 s of it.
     with d.highlighting(2):
         d.caption("`Ctrl+p` `→` `Esc` moves to the docs pane")
         d.key("ctrl+p", gap=0.3, wait=0)
