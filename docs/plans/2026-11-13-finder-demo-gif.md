@@ -1,6 +1,6 @@
 # Plan: a demo animation for the README
 
-**Status:** done · **Date:** 2026-11-13 · **Changed** (2026-11-13 and 2026-11-21, at the user's request):
+**Status:** done · **Date:** 2026-11-13 · **Changed** (2026-11-13, 2026-11-21 and 2026-12-14, at the user's request):
 - it starts with `tos attach` from a plain shell, and ends with Claude Code in a new tab
 - it's recorded in Ghostty instead of xterm, so pictures are in full colour
 - it's an animated WebP instead of a GIF: lossless, because a GIF's 256 colours undid Ghostty's full-colour
@@ -19,6 +19,14 @@
   prompt (not sent). Back in the finder, `/plan` finds `plan.md`, rendered. See "Example: the Claude step" below.
   Recorded at 111 s (WebP 1.4 MB, GIF 1.3 MB) and 44 s for the short GIF (0.9 MB); Claude's 10.5 s plays at 2×
   ([finding](../findings/2026-11-21-demo-docs-pane.md)).
+- **2026-12-14:** the short GIF at the top of the README shows one thing: `tos` as **a companion for Claude Code,
+  with a finder and a docs pane** (the user's words). It leaves out the video and the spreadsheet (the user's
+  request), and also the CSV grid, which looks like a spreadsheet, and the Word file, to keep it short. The full
+  tour keeps every file. The sample spreadsheet is renamed `overheads.xlsx`, so it sorts after `notes.docx`:
+  the finder now opens on `index.html`, and no spreadsheet shows when the short GIF is in the finder. See
+  "The short GIF: a companion for Claude Code" below. Recorded at 33 s for the short GIF (0.7 MB) and 112 s for
+  the full tour (GIF 1.3 MB, WebP 1.4 MB); Claude's 13.5 s plays at 7× and 2×
+  ([finding](../findings/2026-12-14-demo-short-companion.md)).
 
 **Findings:**
 [recording the finder demo GIF](../findings/2026-11-13-demo-gif-recording.md),
@@ -27,6 +35,7 @@
 [WebP instead of GIF](../findings/2026-11-13-demo-webp.md),
 [the Ghibli video and picture](../findings/2026-11-13-demo-ghibli-media.md),
 [the docs pane in the demo](../findings/2026-11-21-demo-docs-pane.md),
+[the short GIF as a companion for Claude Code](../findings/2026-12-14-demo-short-companion.md),
 [`tb`'s finder images in xterm](../findings/2026-11-05-xterm-sixel.md)
 
 ## Decision
@@ -57,18 +66,18 @@ ffmpeg and adds a caption bar. Each recording writes a GIF, `docs/images/finder-
 
 | Step | What happens |
 |---|---|
-| shell | `tos attach` typed in a plain shell starts session "main"; `tos finder` opens a finder tab |
-| `budget.xlsx` | the table; `→` then `]` shows the second sheet |
-| `index.html` | the HTML as formatted text; `→` `Enter` opens Neovim, a line is added, `Alt+s` `Alt+q`, and the preview shows it |
-| `movie.mp4` | the length, size and a frame: the user's Ghibli-style video (made up: `mandelbrot.mp4`) |
-| `notes.docx` | the Word file as Markdown |
-| `README.md` | rendered; `→` `Enter`, a box is ticked, `Alt+s` `Alt+q` |
-| `report.pdf` | the text; `t` shows the page as an image, `]` the next page, `t` back |
-| `sales.csv` | the table; `→` `Enter` opens the grid, `e` changes a cell, `Alt+s` saves, `q` closes |
-| `snapshot.png` | the picture, in full colour (the kitty protocol): a generated frame of a baby in a cape (made up: `sunset.png`) |
+| shell | `tos attach` typed in a plain shell starts session "main"; `tos finder` opens a finder tab, on `index.html` |
 | new tab | `Ctrl+t` `n`; `tos claude`; a prompt for a short plan in `plan.md`; Claude's work, sped up (the caption says how much); the docs pane opens with the plan |
 | docs pane | `Ctrl+p` `→` `Esc` focuses it; `V`, `j`…, `y` copy the plan's first lines; `Ctrl+p` `←` `Esc`, then `Ctrl+Shift+v` twice, paste them into Claude's prompt |
 | back | `Ctrl+t` `Tab` `Esc` to the finder; `/plan` finds `plan.md`, rendered; `Esc` clears the filter |
+| `index.html` | the HTML as formatted text; `→` `Enter` opens Neovim, a line is added, `Ctrl+s` `Ctrl+e`, and the preview shows it |
+| `movie.mp4` | the length, size and a frame: the user's Ghibli-style video (made up: `mandelbrot.mp4`) |
+| `notes.docx` | the Word file as Markdown |
+| `overheads.xlsx` | the table; `→` then `]` shows the second sheet (named `budget.xlsx`, and first, until 2026-12-14) |
+| `README.md` | rendered; `→` `Enter`, a box is ticked, `Ctrl+s` `Ctrl+e` |
+| `report.pdf` | the text; `t` shows the page as an image, `]` the next page, `t` back |
+| `sales.csv` | the table; `→` `Enter` opens the grid, `e` changes a cell, `Ctrl+s` saves, `Ctrl+e` closes |
+| `snapshot.png` | the picture, in full colour (the kitty protocol): a generated frame of a baby in a cape (made up: `sunset.png`) |
 
 - **The sample files are made up** (`scripts/demo/make_files.py`): a bakery's folder.
   - **The video and the picture:** `--video` and `--image` give them. The README's recording uses
@@ -77,6 +86,63 @@ ffmpeg and adds a caption bar. Each recording writes a GIF, `docs/images/finder-
   - **Without them,** the script draws a sunset and makes a Mandelbrot video, so no real files appear.
 - **Claude's part varies from run to run.** Its code and reply differ, and so does how long it takes. The WebP in
   the repo is one run.
+
+## The short GIF: a companion for Claude Code (2026-12-14)
+
+**Decision:** the short GIF, `docs/images/demo-short.gif`, shows the agent's loop and nothing else: Claude writes
+a file, the docs pane shows it beside Claude, you hand part of it back, and the finder finds it and previews and
+edits the rest of the project. It's cut from the same recording as the full tour, as before. Only which pieces
+the tour marks as highlights changes, plus their speeds.
+
+```
+ short GIF, 33 s (measured)
+ 0 s      1.6 s                  9.9 s             18 s            23 s                        33 s
+ │finder  │ Ctrl+t n, tos claude, │ docs pane:       │ Ctrl+t Tab,   │ index.html edited in Neovim, │ loop
+ │on index│ the prompt; Claude    │ V j y copies,    │ /plan finds   │ a PDF page as an image,      │
+ │.html   │ writes plan.md, which │ Ctrl+Shift+v     │ plan.md,      │ the picture                  │
+ │        │ opens in the docs pane│ pastes to Claude │ rendered      │                              │
+```
+
+| In the short GIF | Out of it (still in the full tour) |
+|---|---|
+| the finder, `tos claude`, the docs pane opening by itself, copying from it and pasting into Claude, `/plan` in the finder, `index.html` edited in Neovim, the PDF page, the picture | the video, the spreadsheet, the CSV grid, the Word file, the `README.md` box ticked |
+
+**Example: what a visitor sees, second by second** (measured on 2026-12-14, about ±1 s;
+[finding](../findings/2026-12-14-demo-short-companion.md)):
+1. **0–1.6 s:** a finder tab on the bakery folder, `index.html` selected and shown as formatted text.
+2. **1.6–9.9 s:** `Ctrl+t` `n`, `tos claude`, and the prompt, sped up. Claude works (13.5 s, shown at 7×), and
+   `plan.md` opens on its own in the docs pane on the right, rendered. "Done" stays for 2.6 s.
+3. **9.9–18 s:** `V` `j` `y` in the docs pane copy the plan's title and first step (`copied 234 characters`);
+   `Ctrl+Shift+v` twice pastes them into Claude's prompt. At 1.5× to 2× it takes about 8 s, down from 13 s.
+4. **18–23 s:** `Ctrl+t` `Tab` to the finder; `/plan` finds `plan.md`, rendered.
+5. **23–33 s:** `index.html` edited in Neovim inside the preview, a PDF page as an image (from 28.7 s), then the
+   picture (from 30.9 s).
+
+**Why rename the spreadsheet:** the finder opens on the first file, and the list was `budget.xlsx`,
+`index.html`, …, so the short GIF's first frame and its return to the finder both showed a spreadsheet.
+`overheads.xlsx` sorts after `notes.docx` (case is ignored), so the first file is `index.html`. Its content is
+unchanged: the winter budget.
+
+**Options considered:**
+- **Start the short GIF in Claude's tab:** the return to the finder would still show the first file, the
+  spreadsheet.
+- **Press `↓` after `tos finder`:** the full tour would show the spreadsheet first, then jump away without a
+  caption.
+- **Rename the spreadsheet (chosen):** one name in `make_files.py`, and both GIFs open on `index.html`.
+
+**Steps:**
+1. `make_files.py`: write `overheads.xlsx` instead of `budget.xlsx`.
+2. `record.py`:
+   - the tour starts on `index.html` and walks `index.html`, the video, `notes.docx`, `overheads.xlsx`,
+     `README.md`, `report.pdf`, `sales.csv` and the picture;
+   - only the HTML edit, the PDF page and the picture are marked for the short GIF, each starting after its
+     `↓`, so no frame of the file before it shows;
+   - the docs pane's copy, the paste and the return to the finder are marked at 1.5× to 2×;
+   - `lines_to_first_step` skips the docs pane's title line, which now names the file
+     (`/plan.md · 1 of 2 · following · Esc lists`).
+3. Build `tos` 0.4.15 in release mode and record again with the user's media; measure the short GIF in a new
+   finding.
+4. Update the README's and the Pages site's description of the GIF, and the marketing plan.
 
 ## Example: the Claude step, key by key
 
@@ -120,7 +186,7 @@ Changed on 2026-11-21: Claude writes `plan.md` instead of `server.py`, and the d
    isn't sent. Ghostty runs with `--app-notifications=no-clipboard-copy`, so no toast covers the screen.
 9. **`Ctrl+t` `Tab` `Esc`, then `/plan` `Enter`:** in the finder, `plan.md` is highlighted and its preview is
    rendered. `Esc` clears the filter, and the tour starts from the first file. It passes `plan.md` on its way
-   from `notes.docx` to `README.md`.
+   from `overheads.xlsx` (until 2026-12-14, `notes.docx`) to `README.md`.
 
 ## Options considered
 

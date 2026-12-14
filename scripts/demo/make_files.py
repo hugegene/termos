@@ -3,7 +3,7 @@
 
     python3 scripts/demo/make_files.py <folder> [--video FILE] [--image FILE]
 
-Writes README.md, index.html, sales.csv, report.pdf, notes.docx and budget.xlsx, a video and a picture. The
+Writes README.md, index.html, sales.csv, report.pdf, notes.docx and overheads.xlsx, a video and a picture. The
 video is mandelbrot.mp4 and the picture sunset.png, both made here, unless --video or --image gives one: then
 it's copied as movie.<its extension> or snapshot.png. Those names keep the tour's order in the file list. --image can also be
 a video, whose frame from 10% in is used, as the finder's preview shows it.
@@ -37,7 +37,7 @@ Plans and numbers for the bakery's **winter season**.
 | [index.html](index.html) | the shop's web page |
 | [sales.csv](sales.csv) | loaves sold each month |
 | [report.pdf](report.pdf) | the autumn report |
-| [budget.xlsx](budget.xlsx) | the winter budget |
+| [overheads.xlsx](overheads.xlsx) | the winter budget |
 
 ## To do
 
@@ -240,11 +240,11 @@ def budget(path, work):
     sup.append(["HeatRight", "service@heatright.example", "On call"])
     sup.append(["Print Corner", "shop@printcorner.example", "Next day"])
     # openpyxl writes formulas without their values; LibreOffice works them out and saves them.
-    raw = work / "budget.xlsx"
+    raw = work / "overheads.xlsx"
     wb.save(raw)
     out = work / "calc"
     soffice(raw, "xlsx", out)
-    shutil.move(out / "budget.xlsx", path)
+    shutil.move(out / "overheads.xlsx", path)
 
 
 VIDEO_SUFFIXES = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"}
@@ -287,7 +287,8 @@ def main():
         (work / "notes.html").write_text(NOTES_HTML)
         soffice(work / "notes.html", 'docx:MS Word 2007 XML', folder, "HTML (StarWriter)")
 
-        budget(folder / "budget.xlsx", work)
+        # Named to sort after notes.docx, so the finder opens on index.html, not on a spreadsheet.
+        budget(folder / "overheads.xlsx", work)
 
         if args.video:
             shutil.copy(args.video, folder / f"movie{args.video.suffix.lower()}")

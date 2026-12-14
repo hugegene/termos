@@ -13,6 +13,10 @@ The tour: `tos attach` from a plain shell and a finder tab; a new tab where `tos
 opens in the docs pane beside it; a few lines copied from the pane and pasted into Claude's prompt; back in the
 finder, `/` finds the plan; then a walk through every kind of file. `--no-claude` leaves Claude out.
 
+The short animation (--short-out, about 30 s) shows tos as a companion for Claude Code: the finder, Claude and
+the docs pane, then the HTML edited in Neovim, a PDF page and the picture. It leaves out the video, the
+spreadsheet, the CSV grid and the Word file, which only the full tour shows.
+
 Needs Xvfb, Ghostty (or xterm with sixel, as Ubuntu's is), xdotool, ffmpeg, LibreOffice and Python with Pillow,
 openpyxl and matplotlib; for the Claude part, Claude Code signed in. Nothing touches your own sessions or files:
 tos and Claude run with their own HOME, sockets, state and Claude config in a folder under /tmp, and Ghostty with
@@ -162,21 +166,16 @@ def start(d):
 
 
 def tour(d, plan):
-    """A walk through every file, from the top. The folder lists budget.xlsx, index.html, the video (mandelbrot.mp4
-    or movie.mp4), notes.docx, plan.md (when Claude wrote it), README.md, report.pdf, sales.csv and the picture
-    (sunset.png or snapshot.png), in that order."""
-    d.highlight(1.8)
-    d.caption("`↓` `↑` move through the files · spreadsheets show as a table", pause=0.9)
-    d.snap()
-    time.sleep(0.9)
-    d.caption("`→` focuses the preview · `]` shows the next sheet")
-    d.key("Right", wait=0.4)
-    d.key("bracketright", wait=1.8)
-    d.key("bracketleft", "Left", wait=0.5)
+    """A walk through every file, from the top. The folder lists index.html, the video (mandelbrot.mp4 or
+    movie.mp4), notes.docx, overheads.xlsx, plan.md (when Claude wrote it), README.md, report.pdf, sales.csv and
+    the picture (sunset.png or snapshot.png), in that order.
 
-    d.highlight(1.4)
-    d.key("Down", wait=0.2)
-    d.caption("HTML shows as formatted text", pause=1.8)
+    The short animation is about Claude Code's companion, so it takes only the HTML edited in Neovim, the PDF page
+    and the picture from here: no video, spreadsheet, CSV grid or Word file. Each mark starts after the `↓` that
+    reaches its file, so no frame of the file before it shows."""
+    d.highlight(1.8)
+    d.caption("`↓` `↑` move through the files · HTML shows as formatted text", pause=1.8)
+    d.snap()
     with d.highlighting(3):
         d.caption("`→` `Enter` edits it in Neovim, inside the preview")
         d.key("Right", "Return", wait=1.4)
@@ -189,15 +188,21 @@ def tour(d, plan):
     d.key("ctrl+e", wait=2.2)
     d.key("Left", wait=0.2)
 
-    d.highlight(1.8)
     d.key("Down", wait=0.2)
     d.caption("Videos show their length, size and a frame", pause=1.2)
     d.snap(weight=2)
     time.sleep(1.2)
 
-    d.highlight(1.4)
     d.key("Down", wait=0.2)
     d.caption("Word documents show as Markdown", pause=2.2)
+
+    d.key("Down", wait=0.2)
+    d.caption("Spreadsheets show as a table", pause=1.4)
+    d.snap()
+    d.caption("`→` focuses the preview · `]` shows the next sheet")
+    d.key("Right", wait=0.4)
+    d.key("bracketright", wait=1.8)
+    d.key("bracketleft", "Left", wait=0.5)
 
     if plan:  # shown already, from the docs pane's part
         d.key("Down", wait=0.3)
@@ -226,22 +231,21 @@ def tour(d, plan):
 
     d.key("Down", wait=0.2)
     d.caption("CSV shows as a table", pause=1.8)
-    with d.highlighting(3):
-        d.caption("`→` `Enter` opens the grid editor · `e` edits a cell")
-        d.key("Right", "Return", wait=1.0)
-        d.key(*["Down"] * 12, gap=0.08, wait=0.2)
-        d.key("Right", wait=0.5)
-        d.key("e", wait=0.5)
-        d.key("BackSpace", "BackSpace", "BackSpace", gap=0.15, wait=0.2)
-        d.type("530", wait=0.3)
-        d.key("Return", wait=0.7)
+    d.caption("`→` `Enter` opens the grid editor · `e` edits a cell")
+    d.key("Right", "Return", wait=1.0)
+    d.key(*["Down"] * 12, gap=0.08, wait=0.2)
+    d.key("Right", wait=0.5)
+    d.key("e", wait=0.5)
+    d.key("BackSpace", "BackSpace", "BackSpace", gap=0.15, wait=0.2)
+    d.type("530", wait=0.3)
+    d.key("Return", wait=0.7)
     d.caption("`Ctrl+s` saves · `Ctrl+e` closes the grid")
     d.key("ctrl+s", wait=1.0)
     d.key("ctrl+e", wait=1.8)
     d.key("Left", wait=0.2)
 
-    d.highlight(2.2)
     d.key("Down", wait=0.2)
+    d.highlight(2.6)
     d.caption("Images show for real in kitty, iTerm2, WezTerm, Ghostty or xterm", pause=1.5)
     d.snap(weight=3)
     time.sleep(1.9)
@@ -249,9 +253,12 @@ def tour(d, plan):
 
 def lines_to_first_step(screen):
     """How many `j`s take a selection from the plan's first line to the end of its first numbered step, in the
-    docs pane's text: plan.md's header line, then the file, rendered. 2 if there's no numbered step on screen."""
+    docs pane's text: the title line (which names the file while following, as in
+    `/plan.md · 1 of 2 · following · Esc lists`), plan.md's header line, then the file, rendered. 2 if there's no
+    numbered step on screen."""
     rows = screen.splitlines()
-    top = next((i + 1 for i, r in enumerate(rows) if "plan.md" in r), None)
+    top = next((i + 1 for i, r in enumerate(rows) if "plan.md" in r and "following" not in r
+                and not r.lstrip().startswith("/")), None)
     if top is None:
         return 2
     for i in range(top, len(rows)):
@@ -285,43 +292,45 @@ def claude(d, folder):
         d.key("Return", wait=0)
     d.caption("Claude writes plan.md, and it opens in the docs pane on the right (sped up {factor}×)", pause=0)
     d.wait_for_claude(folder / "plan.md")
-    d.highlight(3.2)
+    d.highlight(2.6)
     d.caption("Done: the plan shows beside Claude, rendered", pause=0.5)
     d.snap()
     time.sleep(3.5)
 
+    # The short animation takes the docs pane's copy and paste, and the way back to the finder, sped up 1.5× to
+    # 2×: they're the companion's point, but on 2026-11-21 they took 13 s of it.
     with d.highlighting(2):
         d.caption("`Ctrl+p` `→` `Esc` moves to the docs pane")
         d.key("ctrl+p", gap=0.3, wait=0)
         d.key("Right", "Escape", wait=0.8)
     steps = lines_to_first_step(d.screen())
-    d.highlight(3.4)
-    d.caption("`V` selects lines · `j` adds more · `y` copies them", pause=0.4)
-    d.key("V", wait=0.4)
-    d.key(*["j"] * steps, gap=0.18, wait=0.5)
-    d.key("y", wait=1.4)
+    with d.highlighting(1.5):
+        d.caption("`V` selects lines · `j` adds more · `y` copies them", pause=0.4)
+        d.key("V", wait=0.4)
+        d.key(*["j"] * steps, gap=0.18, wait=0.5)
+        d.key("y", wait=1.4)
     d.snap()
     with d.highlighting(2):
         d.caption("`Ctrl+p` `←` `Esc` goes back to Claude")
         d.key("ctrl+p", gap=0.3, wait=0)
         d.key("Left", "Escape", wait=0.6)
-    d.highlight(4.4)
-    # Claude folds a paste of several lines into "[Pasted text #1 +5 lines]"; the same paste again unfolds it.
-    d.caption("`Ctrl+Shift+v` pastes them into Claude's prompt · again shows them", pause=0.3)
-    d.key("ctrl+shift+v", wait=1.6)
-    d.key("ctrl+shift+v", wait=2.4)
+    with d.highlighting(1.5):
+        # Claude folds a paste of several lines into "[Pasted text #1 +5 lines]"; the same paste again unfolds it.
+        d.caption("`Ctrl+Shift+v` pastes them into Claude's prompt · again shows them", pause=0.3)
+        d.key("ctrl+shift+v", wait=1.6)
+        d.key("ctrl+shift+v", wait=2.4)
     d.snap()
 
-    d.highlight(2.6)
-    d.caption("`Ctrl+t` `Tab` goes back to the finder")
-    d.key("ctrl+t", gap=0.3, wait=0)
-    d.key("Tab", wait=0.2)
-    d.key("Escape", wait=1.4)
+    with d.highlighting(2):
+        d.caption("`Ctrl+t` `Tab` goes back to the finder")
+        d.key("ctrl+t", gap=0.3, wait=0)
+        d.key("Tab", wait=0.2)
+        d.key("Escape", wait=1.4)
     with d.highlighting(2):
         d.caption("`/` filters: type part of a name", pause=0.3)
         d.type("/plan", wait=0.6)
         d.key("Return", wait=0.3)
-    d.highlight(3.2)
+    d.highlight(2.8)
     d.caption("There's Claude's plan.md, rendered · `Esc` clears the filter", pause=1.0)
     d.snap()
     time.sleep(2.6)
