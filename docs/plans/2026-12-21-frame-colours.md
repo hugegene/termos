@@ -1,6 +1,6 @@
 # Plan: tos's box lines in the brand colours
 
-**Status:** built and committed, not pushed or released (see **Built**, at the end) · **Date:** 2026-12-21 · **Asked by:** the user ("could you update the box lines drawn by
+**Status:** done, released in tos 0.4.18 (see **Built**, at the end); the README's demos are still to re-record · **Date:** 2026-12-21 · **Asked by:** the user ("could you update the box lines drawn by
 tos to the color scheme?") · **Follows:** [the site rebrand](2026-12-21-site-rebrand.md), which took purple
 `#4c157d`, cyan `#25b9db` and yellow `#fcc316` from `color_scheme.png`
 
@@ -86,4 +86,10 @@ aren't box lines. They could follow in the same colours if the user wants.
   - The lines read clearly on the dark background.
 - **In Catppuccin Latte (light):** the cyan focused frame shows, but it's lighter than the purple frame beside it,
   as the finding predicted. Focus still shows through the cyan bold title.
-- **Not done:** step 6's push and release, and step 7's demos.
+- **Step 6, released:**
+  - Pushing `dcf7487` passed CI (check, licences, macOS).
+  - "tos 0.4.18" (`8bd1f03`) and the tag `v0.4.18` ran the `Release` workflow (run 50769484387). All four builds
+    and the release job succeeded, publishing https://github.com/hugegene/termos/releases/tag/v0.4.18 at
+    09:32 UTC: `install.sh`, plus a tarball and `.sha256` for x86_64 and arm64 Linux and Apple Silicon macOS.
+  - `releases/latest` points to it.
+- **Not done:** step 7, the demos. They need the user's media.
