@@ -85,6 +85,7 @@ for example `[[ -z $VIRTUAL_ENV ]] && source ~/venv/bin/activate`.
   `SHELL=/bin/zsh` and a folder first in `PATH` still has that folder first. With `zsh -l`, `/etc/zprofile`
   moves it behind the system folders, so the test fails without this change.
 - [x] A note in the [macOS support plan](2026-11-09-macos-support.md), whose shell item described `$SHELL -l`.
-- [ ] CI's macOS job passes the new test (after the commit is pushed).
-- [ ] The user checks the Python environment in a new session on their Mac (after a release, or a local
-  build).
+- [x] CI's macOS job passes the new test (2026-12-21, run 50706185757 on `b98eb99`:
+  `test pane_shell_keeps_the_inherited_path_order ... ok`).
+- [x] Released in 0.4.17 (tag `v0.4.17`, 2026-12-21).
+- [ ] The user checks the Python environment in a new session on their Mac.
