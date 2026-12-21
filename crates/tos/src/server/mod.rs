@@ -49,7 +49,7 @@ use copy::CopyState;
 use finder::{Action, Finder, FinderEvent};
 use layout::{Layout, Node};
 use pane::{SpawnOptions, TermPane};
-use render::{Cursor, TermDecor, draw_frame, draw_separators, draw_term, encode_frame, fill, put_str};
+use render::{Cursor, FOCUS, MODE, TermDecor, draw_frame, draw_separators, draw_term, encode_frame, fill, put_str};
 
 /// Everything the main loop reacts to.
 pub enum Ev {
@@ -2013,10 +2013,11 @@ impl Server {
             Mode::Select(_) => true,
             _ => false,
         };
-        // zellij colours the focused frame green, and differently while a mode is active.
+        // As zellij does, the focused frame has one colour normally and another while a mode is active: the
+        // brand's cyan and yellow.
         let accent = match self.mode {
-            Mode::Modal(Modal::Normal | Modal::Locked) => Color::Green,
-            _ => Color::Yellow,
+            Mode::Modal(Modal::Normal | Modal::Locked) => FOCUS,
+            _ => MODE,
         };
         // Real images need a protocol, no overlay on top, and for sixel the cell size in pixels.
         let protocol = graphics.protocol;

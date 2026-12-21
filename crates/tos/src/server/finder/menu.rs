@@ -614,6 +614,7 @@ fn confirm_lines(name: &str, reason: &str, is_dir: bool, width: u16) -> Vec<Stri
 mod tests {
     use std::sync::mpsc;
 
+    use super::super::super::render::FOCUS;
     use super::super::buffer_text;
     use super::*;
 
@@ -645,7 +646,7 @@ mod tests {
     /// The list with whatever is open over it, as text.
     fn screen(f: &Finder) -> String {
         let mut buf = Buffer::empty(Rect::new(0, 0, 50, 14));
-        f.render_list(&mut buf, f.list_rect, true, Color::Green);
+        f.render_list(&mut buf, f.list_rect, true, FOCUS);
         f.render_popup(&mut buf);
         buffer_text(&buf)
     }

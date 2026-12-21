@@ -38,7 +38,7 @@ use super::Ev;
 use super::editor::Editor;
 use super::layout::inner;
 use super::pane::TermPane;
-use super::render::{Cursor, TermDecor, draw_frame, draw_term, fill, frame_title_room, put_str};
+use super::render::{Cursor, FOCUS, TermDecor, draw_frame, draw_term, fill, frame_title_room, put_str};
 use crate::protocol::PaneId;
 use view::{Body, View};
 
@@ -1851,7 +1851,7 @@ impl Finder {
     pub fn list_text(&self) -> String {
         let area = Rect::new(0, 0, self.list_rect.width, self.list_rect.height);
         let mut buf = Buffer::empty(area);
-        self.render_list(&mut buf, area, false, Color::Green);
+        self.render_list(&mut buf, area, false, FOCUS);
         buffer_text(&buf)
     }
 
@@ -1859,7 +1859,7 @@ impl Finder {
     pub fn preview_text(&self, editor: Option<&TermPane>) -> String {
         let area = Rect::new(0, 0, self.preview_rect.width, self.preview_rect.height);
         let mut buf = Buffer::empty(area);
-        self.render_preview(&mut buf, area, false, Color::Green, editor, None);
+        self.render_preview(&mut buf, area, false, FOCUS, editor, None);
         buffer_text(&buf)
     }
 }
@@ -2019,7 +2019,7 @@ mod tests {
         assert_eq!(f.hint(true), "Ctrl+c copy · Esc clear");
         // The selection is drawn reversed, from "m" (column 38) to "u" (column 40).
         let mut buf = Buffer::empty(Rect::new(0, 0, 70, 10));
-        f.render_preview(&mut buf, f.preview_rect, true, Color::Green, None, None);
+        f.render_preview(&mut buf, f.preview_rect, true, FOCUS, None, None);
         let rev = |x, y| buf[(x, y)].modifier.contains(Modifier::REVERSED);
         assert!(!rev(37, 1) && rev(38, 1) && rev(35, 2) && rev(40, 2) && !rev(41, 2));
 
@@ -2105,7 +2105,7 @@ mod tests {
         assert_eq!(f.scroll, 0);
         // The current match is orange, from column 36 on row 6 (the header, then lines 0 to 4).
         let mut buf = Buffer::empty(Rect::new(0, 0, 70, 10));
-        f.render_preview(&mut buf, f.preview_rect, true, Color::Green, None, None);
+        f.render_preview(&mut buf, f.preview_rect, true, FOCUS, None, None);
         assert_eq!(buf[(35, 6)].bg, Color::Reset);
         assert_eq!(buf[(36, 6)].bg, Color::Indexed(208));
         assert_eq!(buf[(41, 6)].bg, Color::Indexed(208));
