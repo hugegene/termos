@@ -84,8 +84,8 @@ impl Env {
             ("TOS_SOCKET_DIR".to_owned(), sock.display().to_string()),
             ("TOS_STATE_DIR".to_owned(), root.join("state").display().to_string()),
             ("XDG_DATA_HOME".to_owned(), root.join("data").display().to_string()),
-            // dash, because on macOS /bin/sh is bash, and as a login shell (which tos starts there) bash reads
-            // /etc/bashrc, which replaces PS1. Ubuntu and macOS both have /bin/dash.
+            // dash, because on macOS /bin/sh is bash, and bash's startup files there can replace PS1. An
+            // interactive dash reads none unless $ENV is set. Ubuntu and macOS both have /bin/dash.
             ("SHELL".to_owned(), "/bin/dash".to_owned()),
             ("PS1".to_owned(), "$ ".to_owned()),
             ("TOS_EDITOR".to_owned(), String::new()),
@@ -288,6 +288,29 @@ fn attach_type_split_detach_reattach() {
     let s2 = env.attach(100, 30);
     s2.wait_until("old output", |t| t.lines().any(|l| l.contains("hi-there")));
     assert_eq!(env.panes().len(), 2);
+}
+
+/// A pane's shell keeps the `PATH` order it inherits, as a Python environment activated in the first terminal
+/// left it. As a login shell, zsh on macOS runs `/etc/zprofile`, whose `path_helper` moves the system folders
+/// to the front. Plan: docs/plans/2026-12-19-macos-pane-shell.md.
+#[cfg(target_os = "macos")]
+#[test]
+fn pane_shell_keeps_the_inherited_path_order() {
+    let mut env = Env::new("e2e-path");
+    let first = env.root.join("tos-test-env");
+    fs::create_dir_all(&first).unwrap();
+    env.set("PATH", &format!("{}:{}", first.display(), std::env::var("PATH").unwrap()));
+    env.set("SHELL", "/bin/zsh");
+    // The test's own zsh files instead of the runner's. A .zshrc also keeps zsh's new-user menu away.
+    let zdotdir = env.root.join("zdotdir");
+    fs::create_dir_all(&zdotdir).unwrap();
+    fs::write(zdotdir.join(".zshrc"), "PS1='$ '\n").unwrap();
+    env.set("ZDOTDIR", &zdotdir.display().to_string());
+    let s = env.attach(100, 30);
+    s.wait_for("$");
+    // The last part of PATH's first folder, short so the line can't wrap.
+    s.send(b"echo first-${${PATH%%:*}:t}\r");
+    s.wait_until("PATH's first folder", |t| t.lines().any(|l| unframe(l) == "first-tos-test-env"));
 }
 
 #[test]

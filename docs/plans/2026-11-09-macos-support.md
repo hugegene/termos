@@ -122,6 +122,10 @@ Today, step 1 reads `/proc/4242/cwd`, which doesn't exist on macOS. The tab fall
     appears.
   - **The tests:** the e2e tests use `SHELL=/bin/dash` instead of `/bin/sh`. On macOS `/bin/sh` is bash, and
     bash as a login shell reads `/etc/bashrc`, which replaces the tests' `PS1="$ "`.
+  - *Changed 2026-12-19:* panes now start `$SHELL` without `-l`, an interactive shell that isn't a login
+    shell. As a login shell, zsh ran `/etc/zprofile`, whose `path_helper` put the system folders ahead of a
+    Python environment that `~/.zshrc` had activated. See
+    [the macOS pane shell plan](2026-12-19-macos-pane-shell.md).
 - [x] **`~` for a home folder reached through a symlink** (2026-11-10, found by the same CI runs): the kernel
   reports a shell's folder by its real path. On macOS, `/var/…` is really `/private/var/…`, so a tab whose
   shell was in `$HOME` didn't show `~`. `paths::home_dirs()` now gives `$HOME` and its real path, and tab

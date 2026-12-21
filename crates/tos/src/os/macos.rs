@@ -95,11 +95,15 @@ pub fn default_trash_command() -> Vec<String> {
     vec!["trash".into()]
 }
 
-/// `$SHELL -l` (else `/bin/zsh -l`): a login shell, as Terminal.app starts one. Left to itself,
-/// `alacritty_terminal` starts it through `/usr/bin/login`, which runs as root. The pane's process would then
-/// be `login`, so tos couldn't read the shell's folder (tab names, restored sessions) or tell the shell from a
-/// command running in it.
+/// `$SHELL` (else `/bin/zsh`), with no arguments: an interactive shell that isn't a login shell, as on Linux.
+/// It reads `~/.zshrc` but not `/etc/zprofile`, whose `path_helper` would move the system folders ahead of
+/// the `PATH` the pane inherits, such as a Python environment's folder. The environment comes from the
+/// terminal where the session started, which already ran the login files.
+///
+/// Left to itself, `alacritty_terminal` starts the shell through `/usr/bin/login`, which runs as root. The
+/// pane's process would then be `login`, so tos couldn't read the shell's folder (tab names, restored
+/// sessions) or tell the shell from a command running in it.
 pub fn default_shell() -> Option<Vec<String>> {
     let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/zsh".to_owned());
-    Some(vec![shell, "-l".to_owned()])
+    Some(vec![shell])
 }
