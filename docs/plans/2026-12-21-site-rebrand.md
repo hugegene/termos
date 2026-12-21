@@ -1,7 +1,7 @@
 # Plan: rebrand the Pages site with the colours of color_scheme.png, and a new logo
 
-**Status:** the site is done and live at https://termos.ji-eeo.com/; the link-preview image and the README are in
-progress (see **Changed 2026-12-21, later**, at the end) · **Date:** 2026-12-21 · **Asked by:** the user
+**Status:** done, live at https://termos.ji-eeo.com/, except step 5 of **Changed 2026-12-21, later**: the user
+uploads the new link-preview image to GitHub · **Date:** 2026-12-21 · **Asked by:** the user
 ("can we rebrand the website with colors from color_scheme.png. could we have another logo?") · **Changes:**
 [the GitHub Pages plan](2026-11-13-github-pages.md), whose page used Catppuccin Latte with a Mocha install box
 
@@ -157,3 +157,6 @@ noise at link-preview size. The old preview used the same picture, from the full
   - The frame itself keeps the app's own Catppuccin colours, since it's a real screenshot.
 - The README's top, with the logo at 96 px above the heading and the purple platforms badge, was checked in a local
   approximation of GitHub's styles in headless Chrome. It hasn't been seen on github.com itself yet.
+- **Deployed:** pushing `491cf76` ran the `Pages` workflow (run 50765935192), which succeeded. The live
+  `https://termos.ji-eeo.com/social-preview.png` is byte-for-byte the new image (md5 `ab23f6cb…`).
+- **Not done (user):** step 5, uploading the image in GitHub's Settings → General → Social preview.
