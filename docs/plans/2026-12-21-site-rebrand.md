@@ -1,6 +1,6 @@
 # Plan: rebrand the Pages site with the colours of color_scheme.png, and a new logo
 
-**Status:** built and committed, not pushed (see **Built**, at the end) · **Date:** 2026-12-21 · **Asked by:** the user
+**Status:** done, live at https://termos.ji-eeo.com/ (see **Built**, at the end) · **Date:** 2026-12-21 · **Asked by:** the user
 ("can we rebrand the website with colors from color_scheme.png. could we have another logo?") · **Changes:**
 [the GitHub Pages plan](2026-11-13-github-pages.md), whose page used Catppuccin Latte with a Mocha install box
 
@@ -98,3 +98,6 @@ browser tab:
     tagline.
 - **Not checked:** the favicon in a real browser tab. Headless Chrome doesn't show tabs, but the logo renders at
   16 pixels in the comparison sheet.
+- **Deployed:** pushing `7a4f1a0` ran the `Pages` workflow (run 50762102893), which succeeded. The live page has
+  `theme-color` `#4c157d`, `--purple: #4c157d`, the logo in the hero and `rel="icon" href="logo.svg"`, and
+  `https://termos.ji-eeo.com/logo.svg` answers `200 image/svg+xml 974B`.
