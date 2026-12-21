@@ -67,6 +67,9 @@ This applies to answers in chat and to everything in `docs/`.
     Pushing a tag `v<version>` publishes a release on GitHub (`hugegene/termos`, public, MIT).
   - `site/`: the GitHub Pages site (`https://termos.ji-eeo.com/`), one page with the one-line install.
     `.github/workflows/pages.yml` deploys it, copying in `docs/images/demo-short.gif` and `social-preview.png`.
+  - `scripts/social-preview/`: `render.py` makes `docs/images/social-preview.png`, the site's `og:image` and the
+    repo's GitHub preview (uploaded by hand), from a frame of `demo-short.gif`, `site/logo.svg` and `card.html`.
+    Re-run it after re-recording the demo or changing the logo.
   - `scripts/demo/`: `record.py` records the README's demos: `docs/images/demo-short.gif` (the top),
     `finder-demo.gif` (the full tour) and `finder-demo.webp`: attach, the finder, then Claude Code in a new tab.
     Re-run it after changing what the finder shows or its keys, with the user's media:

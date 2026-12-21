@@ -1,6 +1,7 @@
 # Plan: rebrand the Pages site with the colours of color_scheme.png, and a new logo
 
-**Status:** done, live at https://termos.ji-eeo.com/ (see **Built**, at the end) · **Date:** 2026-12-21 · **Asked by:** the user
+**Status:** the site is done and live at https://termos.ji-eeo.com/; the link-preview image and the README are in
+progress (see **Changed 2026-12-21, later**, at the end) · **Date:** 2026-12-21 · **Asked by:** the user
 ("can we rebrand the website with colors from color_scheme.png. could we have another logo?") · **Changes:**
 [the GitHub Pages plan](2026-11-13-github-pages.md), whose page used Catppuccin Latte with a Mocha install box
 
@@ -76,7 +77,7 @@ browser tab:
 4. Commit on `main`. Pushing (the user's call) redeploys it through the `Pages` workflow. `pages.yml` copies all
    of `site/`, so `logo.svg` needs no change there.
 
-**Not in this plan:**
+**Not in this plan at first** (both added later the same day; see **Changed 2026-12-21, later**):
 - **The social preview, `docs/images/social-preview.png`:** a dark Catppuccin card, used as `og:image` and as the
   repo's GitHub preview. Remaking it in the new colours is a follow-up. GitHub's copy is uploaded by hand
   (Settings → General → Social preview).
@@ -101,3 +102,58 @@ browser tab:
 - **Deployed:** pushing `7a4f1a0` ran the `Pages` workflow (run 50762102893), which succeeded. The live page has
   `theme-color` `#4c157d`, `--purple: #4c157d`, the logo in the hero and `rel="icon" href="logo.svg"`, and
   `https://termos.ji-eeo.com/logo.svg` answers `200 image/svg+xml 974B`.
+
+## Changed 2026-12-21, later: the link-preview image and the README
+
+**Asked by:** the user ("update the link-preview image and README too").
+
+**Decision:**
+- **A new `docs/images/social-preview.png`** (1280×640) in the new colours, made by a script so it can be made
+  again: `scripts/social-preview/render.py`. The script:
+  - takes a frame of `docs/images/demo-short.gif`
+  - crops off the caption bar along the frame's bottom
+  - lays the frame out beside the logo and the name in `scripts/social-preview/card.html`
+  - screenshots the result with headless Chrome
+- **The README** gets the logo above its heading, linked to the site, and its platforms badge turns from shields'
+  blue to the brand purple. The Rust badge stays orange, Rust's own colour.
+
+```
+ docs/images/demo-short.gif ──1 frame 112, caption cropped──▶ ┌──────────────────────────────┐
+ site/logo.svg ───────────────2 copied─────────────────────▶ │ scripts/social-preview/       │
+ scripts/social-preview/card.html ─3 copied────────────────▶ │ render.py, in a temp folder   │
+                                                             └──────────────┬───────────────┘
+                                                4 google-chrome --headless --screenshot, 1280×640
+                                                                            ▼
+                                          docs/images/social-preview.png ──5 pages.yml copies it──▶ og:image
+                                                                         ──6 the user uploads it──▶ GitHub's preview
+```
+
+**The card's layout:** the same look as the site:
+- the three-colour stripe along the top
+- on the left: the logo and "termos" in purple, "a terminal OS" with the yellow highlighter, "Drop all desktop
+  apps, use tos.", and the address `termos.ji-eeo.com`
+- on the right: the frame in the purple-black terminal box
+- the cyan and yellow waves of the logo running along the bottom of the card
+
+**Which frame:** frame 112 (31.7 s), the finder previewing `snapshot.png`. In a thumbnail it's the most eye-catching
+frame, and its blue sky matches the brand cyan. The text-heavy frames of Claude writing `plan.md` turn into grey
+noise at link-preview size. The old preview used the same picture, from the full tour.
+
+**Steps:**
+1. `scripts/social-preview/card.html` and `render.py`. Render the card, look at it, adjust.
+2. `README.md`: the logo, linked to `https://termos.ji-eeo.com/`, and the purple platforms badge.
+3. `CLAUDE.md`: list `scripts/social-preview/` in the layout.
+4. Commit on `main`. Pushing (the user's call) redeploys the site, whose `og:image` is the new image.
+5. *(user)* Upload the new image in GitHub's Settings → General → Social preview. Refresh old previews where the
+   link was shared (Telegram's @WebpageBot, LinkedIn's Post Inspector, Facebook's Sharing Debugger).
+
+**Built (later, 2026-12-21):**
+- Steps 1 to 3 done.
+- `python3 scripts/social-preview/render.py` made `docs/images/social-preview.png`: 1280×640, 208,640 bytes, which
+  is under GitHub's 1 MB limit for social previews. Frame 112 is 832×579 after the caption crop, from 832×618.
+- I looked at the card at full size:
+  - The text column ends well above the waves.
+  - The terminal box overlaps the cyan wave a little, on purpose.
+  - The frame itself keeps the app's own Catppuccin colours, since it's a real screenshot.
+- The README's top, with the logo at 96 px above the heading and the purple platforms badge, was checked in a local
+  approximation of GitHub's styles in headless Chrome. It hasn't been seen on github.com itself yet.

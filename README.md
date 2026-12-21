@@ -1,8 +1,10 @@
+<a href="https://termos.ji-eeo.com/"><img src="site/logo.svg" alt="termos logo" width="96"></a>
+
 # termos: a terminal OS
 
 [![Latest release](https://img.shields.io/github/v/release/hugegene/termos)](https://github.com/hugegene/termos/releases/latest)
 [![MIT license](https://img.shields.io/github/license/hugegene/termos)](LICENSE)
-![Linux and macOS on Apple Silicon](https://img.shields.io/badge/runs%20on-Linux%20%C2%B7%20macOS%20%28Apple%20Silicon%29-blue)
+![Linux and macOS on Apple Silicon](https://img.shields.io/badge/runs%20on-Linux%20%C2%B7%20macOS%20%28Apple%20Silicon%29-4c157d)
 ![Written in Rust](https://img.shields.io/badge/written%20in-Rust-orange)
 
 **Drop all desktop apps, use `tos`.**

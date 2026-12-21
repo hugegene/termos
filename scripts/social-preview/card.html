@@ -1,0 +1,56 @@
+<!doctype html>
+<!-- The 1280×640 link-preview card, docs/images/social-preview.png. scripts/social-preview/render.py copies this
+     next to frame.png (a frame of docs/images/demo-short.gif) and logo.svg (site/logo.svg), then screenshots it.
+     The colours are the site's: docs/plans/2026-12-21-site-rebrand.md. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    --purple: #4c157d; --cyan: #25b9db; --yellow: #fcc316;
+    --text: #2a1a3d; --subtext: #5b4b6e; --muted: #6f6282;
+    --term-bg: #1c0f2e; --term-border: #3a2656;
+    --mono: "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, monospace;
+    --sans: system-ui, "Segoe UI", Roboto, "DejaVu Sans", sans-serif;
+  }
+  html, body { margin: 0; width: 1280px; height: 640px; overflow: hidden; background: #fff; }
+  body { position: relative; font-family: var(--sans); color: var(--text); }
+  .stripe { position: absolute; top: 0; left: 0; right: 0; height: 10px;
+    background: linear-gradient(90deg, var(--purple) 0 33.34%, var(--cyan) 33.34% 66.67%, var(--yellow) 66.67%); }
+  .waves { position: absolute; left: 0; bottom: 0; width: 1280px; height: 150px; }
+  .left { position: absolute; left: 68px; top: 96px; width: 500px; }
+  .brand { display: flex; align-items: center; gap: 22px; }
+  .brand img { width: 104px; height: 104px; }
+  .brand span { font: 700 92px/1 var(--mono); letter-spacing: -2px; color: var(--purple); }
+  .kind { margin: 30px 0 0; font: 700 46px/1.2 var(--sans); }
+  .kind span { color: var(--purple); padding: 0 6px;
+               background: linear-gradient(transparent 60%, rgba(252, 195, 22, 0.6) 60%); }
+  .tag { margin: 20px 0 0; font-size: 31px; line-height: 1.3; }
+  .tag code { font: 600 0.95em var(--mono); color: var(--purple); }
+  .sub { margin: 14px 0 0; font-size: 22px; line-height: 1.45; color: var(--subtext); }
+  .url { margin: 22px 0 0; font: 600 23px var(--mono); color: var(--purple); }
+  .url span { font: 400 21px var(--sans); color: var(--muted); }
+  .shot { position: absolute; right: 52px; top: 74px; width: 640px; z-index: 1; line-height: 0;
+          border: 1px solid var(--term-border); border-radius: 14px; overflow: hidden; background: var(--term-bg);
+          box-shadow: 0 16px 40px rgba(76, 21, 125, 0.28); }
+  .shot img { width: 100%; height: auto; }
+</style>
+</head>
+<body>
+  <div class="stripe"></div>
+  <!-- The logo's waves, stretched across the bottom: cyan, a white gap, yellow. -->
+  <svg class="waves" viewBox="0 0 1280 150" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 58C420 4 820 128 1280 30V150H0Z" fill="#25b9db"/>
+    <path d="M0 94C430 46 840 152 1280 70V150H0Z" fill="#fff"/>
+    <path d="M0 108C430 60 840 166 1280 84V150H0Z" fill="#fcc316"/>
+  </svg>
+  <div class="left">
+    <div class="brand"><img src="logo.svg" alt=""><span>termos</span></div>
+    <p class="kind"><span>a terminal OS</span></p>
+    <p class="tag">Drop all desktop apps, use <code>tos</code>.</p>
+    <p class="sub">A terminal workspace with a file finder that previews PDFs, images, video and Office files.</p>
+    <p class="url">termos.ji-eeo.com <span>· Linux · macOS</span></p>
+  </div>
+  <div class="shot"><img src="frame.png" alt=""></div>
+</body>
+</html>
