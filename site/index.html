@@ -14,8 +14,8 @@
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#eff1f5">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%231e1e2e'/%3E%3Ctext x='10' y='44' font-family='monospace' font-size='34' font-weight='bold' fill='%23a6e3a1'%3E%3E_%3C/text%3E%3C/svg%3E">
+<meta name="theme-color" content="#4c157d">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -32,81 +32,96 @@
 }
 </script>
 <style>
-  /* Catppuccin Latte for the page; the install box keeps Mocha, so it looks like a terminal. */
+  /* The colours of color_scheme.png: purple, cyan and yellow on white. Only purple is dark enough for text on
+     white; cyan and yellow are fills and stripes (docs/findings/2026-12-21-brand-colour-contrast.md). The install
+     box is a dark terminal, where cyan and yellow read well. */
   :root {
-    --base: #eff1f5; --mantle: #e6e9ef; --crust: #dce0e8; --surface0: #ccd0da; --surface1: #bcc0cc;
-    --text: #4c4f69; --subtext: #5c5f77; --muted: #6c6f85;
-    --mauve: #8839ef; --blue: #1e66f5; --green: #40a02b;
-    --term-bg: #1e1e2e; --term-border: #45475a; --term-text: #cdd6f4; --term-muted: #7f849c;
-    --term-button: #313244; --term-button-hover: #45475a; --term-green: #a6e3a1;
+    --purple: #4c157d; --purple-hover: #5e1f96; --cyan: #25b9db; --yellow: #fcc316;
+    --base: #ffffff; --tint: #f6f2fb; --line: #e6ddf1; --line-strong: #d2c4e4;
+    --text: #2a1a3d; --subtext: #5b4b6e; --muted: #6f6282;
+    --term-bg: #1c0f2e; --term-border: #3a2656; --term-text: #ece6f5; --term-muted: #9a8cb0;
+    --term-button: #2c1b45; --term-button-hover: #3a2656;
+    --shadow: rgba(76, 21, 125, 0.18);
     --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
     --sans: system-ui, -apple-system, "Segoe UI", Roboto, "DejaVu Sans", sans-serif;
   }
   * { box-sizing: border-box; }
   html { background: var(--base); }
   body { margin: 0; background: var(--base); color: var(--text); font: 17px/1.6 var(--sans); }
-  a { color: var(--blue); text-decoration: none; }
+  /* The three bands of the colour scheme, as a stripe along the top of the page. */
+  body::before { content: ""; display: block; height: 6px;
+    background: linear-gradient(90deg, var(--purple) 0 33.34%, var(--cyan) 33.34% 66.67%, var(--yellow) 66.67%); }
+  a { color: var(--purple); text-decoration: none; }
   a:hover { text-decoration: underline; }
   .wrap { max-width: 920px; margin: 0 auto; padding: 0 20px; }
   code { font-family: var(--mono); }
 
-  header.hero { padding-top: 64px; padding-bottom: 28px; text-align: center; }
-  .name { font: 700 clamp(44px, 9vw, 76px)/1 var(--mono); letter-spacing: -1px; margin: 0; }
-  .name .prompt { color: var(--green); }
-  .kind { color: var(--mauve); font: 700 clamp(22px, 4.5vw, 32px)/1.2 var(--sans); margin: 14px 0 6px; }
+  header.hero { padding-top: 58px; padding-bottom: 28px; text-align: center; }
+  .name { display: flex; align-items: center; justify-content: center; gap: 0.28em; margin: 0;
+          font: 700 clamp(44px, 9vw, 76px)/1 var(--mono); letter-spacing: -1px; color: var(--purple); }
+  .name .logo { width: 0.92em; height: 0.92em; flex: none; }
+  .kind { font: 700 clamp(22px, 4.5vw, 32px)/1.2 var(--sans); margin: 16px 0 12px; }
+  .kind span { color: var(--purple); padding: 0 4px;
+               background: linear-gradient(transparent 60%, rgba(252, 195, 22, 0.6) 60%); }
   .tagline { color: var(--subtext); font-size: clamp(17px, 3vw, 20px); margin: 0 0 30px; }
 
   .install { max-width: 880px; margin: 0 auto; text-align: left; }
   .install label { display: block; color: var(--subtext); font-size: 14px; margin: 0 0 8px 4px; }
   .cmd { display: flex; align-items: stretch; background: var(--term-bg); border: 1px solid var(--term-border);
-         border-radius: 10px; overflow: hidden; box-shadow: 0 6px 20px rgba(76, 79, 105, 0.18); }
+         border-radius: 10px; overflow: hidden; box-shadow: 0 6px 20px var(--shadow); }
   .cmd code { flex: 1; min-width: 0; padding: 16px 18px; font: 14px/1.5 var(--mono); color: var(--term-text);
               white-space: nowrap; overflow-x: auto; }
-  .cmd code .dollar { color: var(--term-muted); user-select: none; }
+  .cmd code .dollar { color: var(--cyan); user-select: none; }
   .cmd button { flex: none; border: 0; border-left: 1px solid var(--term-border); background: var(--term-button);
                 color: var(--term-text); font: 600 15px var(--sans); padding: 0 20px; cursor: pointer; }
   .cmd button:hover { background: var(--term-button-hover); }
-  .cmd button.done { color: var(--term-green); }
+  .cmd button.done { color: var(--yellow); }
   .then { color: var(--subtext); font-size: 15px; margin: 12px 4px 0; }
   .systems { color: var(--muted); font-size: 14px; margin: 6px 4px 0; }
   .buttons { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 28px; }
-  .buttons a { padding: 10px 18px; border-radius: 8px; border: 1px solid var(--surface1); color: var(--text);
+  .buttons a { padding: 10px 18px; border-radius: 8px; border: 1px solid var(--line-strong); color: var(--text);
                font-weight: 600; background: #fff; }
-  .buttons a.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
-  .buttons a:hover { text-decoration: none; filter: brightness(1.05); }
+  .buttons a:hover { text-decoration: none; border-color: var(--purple); }
+  .buttons a.primary { background: var(--purple); border-color: var(--purple); color: #fff; }
+  .buttons a.primary:hover { background: var(--purple-hover); border-color: var(--purple-hover); }
 
   .shot { margin: 36px auto 8px; text-align: center; }
-  .shot img { width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--surface1);
-              background: var(--term-bg); box-shadow: 0 10px 30px rgba(76, 79, 105, 0.22); }
+  .shot img { width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--term-border);
+              background: var(--term-bg); box-shadow: 0 10px 30px var(--shadow); }
   .shot p { color: var(--muted); font-size: 14px; margin: 10px 0 0; }
 
   section { padding: 34px 0 6px; }
   h2 { font-size: 26px; margin: 0 0 16px; color: var(--text); }
   .lead { color: var(--subtext); margin: -6px 0 18px; }
   .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
-  .card { background: #fff; border: 1px solid var(--surface0); border-radius: 10px; padding: 18px; }
-  .card h3 { margin: 0 0 8px; font-size: 18px; color: var(--mauve); }
+  /* One card per colour, purple, cyan and yellow, like the three bands. */
+  .card { background: #fff; border: 1px solid var(--line); border-top: 4px solid var(--purple); border-radius: 10px;
+          padding: 18px; }
+  .card:nth-child(2) { border-top-color: var(--cyan); }
+  .card:nth-child(3) { border-top-color: var(--yellow); }
+  .card h3 { margin: 0 0 8px; font-size: 18px; color: var(--purple); }
   .card p { margin: 0; color: var(--subtext); font-size: 15px; }
-  .then code, .card code, td code, li code, .lead code, .note code {
-    font-size: 0.92em; color: var(--text); background: var(--crust); padding: 1px 6px; border-radius: 5px;
+  .then code, .card code, td code, li code, .lead code, .note code, .shot p code {
+    font-size: 0.92em; color: var(--text); background: var(--tint); padding: 1px 6px; border-radius: 5px;
     white-space: nowrap; }
 
   .table-wrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-size: 15px; background: #fff; border-radius: 10px;
-          overflow: hidden; border: 1px solid var(--surface0); }
-  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--mantle); vertical-align: top; }
-  th { color: var(--subtext); font-weight: 600; background: var(--mantle); }
+          overflow: hidden; border: 1px solid var(--line); }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  th { color: var(--subtext); font-weight: 600; background: var(--tint); }
   td:first-child { color: var(--subtext); white-space: nowrap; }
   .note { color: var(--muted); font-size: 14px; margin-top: 10px; }
 
   ol.start { padding-left: 22px; color: var(--subtext); }
   ol.start li { margin: 6px 0; }
 
-  footer { margin-top: 48px; padding-top: 26px; padding-bottom: 40px; border-top: 1px solid var(--surface0);
+  footer { margin-top: 48px; padding-top: 26px; padding-bottom: 40px; border-top: 1px solid var(--line);
            color: var(--muted); font-size: 14px; text-align: center; }
   footer a { color: var(--subtext); }
   @media (max-width: 560px) {
-    header.hero { padding-top: 40px; }
+    header.hero { padding-top: 36px; }
     .wrap { padding-left: 16px; padding-right: 16px; }
     .cmd { flex-direction: column; }
     .cmd code { white-space: pre-wrap; word-break: break-all; }
@@ -117,8 +132,8 @@
 </head>
 <body>
 <header class="hero wrap">
-  <h1 class="name"><span class="prompt">&gt;_</span> termos</h1>
-  <p class="kind">a terminal OS</p>
+  <h1 class="name"><img class="logo" src="logo.svg" width="64" height="64" alt="">termos</h1>
+  <p class="kind"><span>a terminal OS</span></p>
   <p class="tagline">Drop all desktop apps, use <code>tos</code>. A terminal workspace with a terminal file finder built in.</p>
 
   <div class="install">

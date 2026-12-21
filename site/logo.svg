@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>termos</title>
+  <!-- A purple tile with a white ">" prompt and a yellow "_" cursor; cyan and yellow waves along the bottom,
+       with white gaps, like the bands of color_scheme.png. Plan: docs/plans/2026-12-21-site-rebrand.md. -->
+  <defs><clipPath id="tile"><rect width="64" height="64" rx="14"/></clipPath></defs>
+  <g clip-path="url(#tile)">
+    <rect width="64" height="64" fill="#4c157d"/>
+    <path d="M-2 45C16 33 34 55 66 37V66H-2Z" fill="#fff"/>
+    <path d="M-2 48.5C16 36.5 34 58.5 66 40.5V66H-2Z" fill="#25b9db"/>
+    <path d="M-2 55.5C17 45 35 64 66 49V66H-2Z" fill="#fff"/>
+    <path d="M-2 59C17 48.5 35 67.5 66 52.5V66H-2Z" fill="#fcc316"/>
+  </g>
+  <path d="M14 11.5L25.5 20.5L14 29.5" fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M31 29.5H43" fill="none" stroke="#fcc316" stroke-width="5.5" stroke-linecap="round"/>
+</svg>
