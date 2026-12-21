@@ -1,6 +1,7 @@
 # Plan: a GitHub Pages site for termos, featuring the one-line install
 
-**Status:** done, live at https://hugegene.github.io/termos/ (see **Built**, at the end) · **Date:** 2026-11-13 · **Asked by:** the user ("create a github page, feature the one
+**Status:** done, live at https://termos.ji-eeo.com/ since 2026-12-21, before that at https://hugegene.github.io/termos/,
+which now redirects there (see **Changed 2026-12-21** and **Built**, at the end) · **Date:** 2026-11-13 · **Asked by:** the user ("create a github page, feature the one
 liner download") · **Part of:** [the marketing plan](2026-11-13-marketing.md) (layer 3, "stay findable")
 
 ## Decision
@@ -93,3 +94,56 @@ The site is also set as the repo's homepage.
 - **Not done (user):** Google Search Console and submitting `sitemap.xml`. Not checked: the copy button in a real
   browser; headless Chrome can't use the clipboard.
 
+
+## Changed 2026-12-21: the custom domain termos.ji-eeo.com
+
+**Decision:** the site's address is now **`https://termos.ji-eeo.com/`**, at the root of the domain rather than under
+`/termos/`. The user asked for it ("the github page can i use my own domain").
+- The user set it up:
+  - a Cloudflare `CNAME termos → hugegene.github.io` record, DNS only
+  - the domain's verification TXT record
+  - the repo's Pages **Custom domain** and **Enforce HTTPS**
+- The repo now names the new address everywhere the old one was: the page's canonical URL, `og:url`, `og:image`
+  and schema.org `url`, `robots.txt`, `sitemap.xml`, the comment in `pages.yml`, `CLAUDE.md`, and the repo's homepage.
+- Checked first in [the custom-domain finding](../findings/2026-12-21-custom-domain.md). The new domain serves the
+  site with an approved certificate, and the old URL returns a 301 to it.
+
+```
+ browser                        Cloudflare DNS (ji-eeo.com)            GitHub Pages
+┌─────────┐ 1 termos.ji-eeo.com? ┌──────────────────────────────┐
+│         │ ───────────────────▶ │ termos CNAME                 │
+│         │ ◀─────────────────── │   hugegene.github.io         │
+│         │ 2 185.199.108–111.153│ (DNS only: not proxied)      │
+│         │                      └──────────────────────────────┘
+│         │ 3 GET / , Host: termos.ji-eeo.com                    ┌────────────────────────────┐
+│         │ ───────────────────────────────────────────────────▶ │ custom domain of           │
+│         │ ◀─────────────────────────────────────────────────── │ hugegene/termos → _site/   │
+└─────────┘ 4 index.html, demo-short.gif (relative paths)        │ hugegene.github.io/termos/ │
+                                                                 │   → 301 termos.ji-eeo.com/ │
+                                                                 └────────────────────────────┘
+```
+
+**Unchanged:**
+- **The workflow needs no `CNAME` file:** for a GitHub Actions deployment, GitHub takes the domain from the
+  repo's Pages setting.
+- **The install line:** it still downloads from `github.com/hugegene/termos/releases/latest/download/install.sh`.
+- **The page's images:** `demo-short.gif` uses a relative path, so it works at the domain's root.
+- The 2026-11-13 lines in the marketing plan and in **Built** below stay as they were: they record what was true
+  then.
+
+**Steps:**
+1. Replace `https://hugegene.github.io/termos/` with `https://termos.ji-eeo.com/` in `site/index.html` (4 places),
+   `site/robots.txt`, `site/sitemap.xml`, the comment in `.github/workflows/pages.yml` and `CLAUDE.md`.
+2. Set the repo's homepage: `GH_TOKEN=$(gh auth token --user hugegene) gh repo edit hugegene/termos --homepage
+   https://termos.ji-eeo.com/`.
+3. Commit on `main`. Pushing (the user's call) redeploys the site through the `Pages` workflow. Then fetch the live
+   page and check its canonical URL and `og:image`.
+4. *(user, optional)* In Google Search Console, add `termos.ji-eeo.com` and submit its `sitemap.xml`.
+
+**Built (2026-12-21):**
+- Steps 1 and 2 done: the URLs are replaced and the repo's homepage is `https://termos.ji-eeo.com/`.
+- `https://termos.ji-eeo.com/social-preview.png`, the new `og:image`, already answers `200 image/png 220014B`.
+- Not done yet:
+  - step 3's push and the check of the redeployed page
+  - the `http://` → `https://` redirect, still a 200 when checked (see the finding)
+  - Search Console (user)

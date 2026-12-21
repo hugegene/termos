@@ -1,4 +1,4 @@
-# Publishes site/ to https://hugegene.github.io/termos/, with the README's demo GIF and the social-preview image
+# Publishes site/ to https://termos.ji-eeo.com/, with the README's demo GIF and the social-preview image
 # copied in at deploy time. Plan: docs/plans/2026-11-13-github-pages.md.
 name: Pages
 

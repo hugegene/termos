@@ -155,4 +155,5 @@ readers.
 6. *(Claude, with the user's go-ahead)* The Homebrew tap; then the Pages site, and *(user)* Search Console.
    *2026-11-13:* the Pages site is live at https://hugegene.github.io/termos/, and it's the repo's homepage
    ([plan](2026-11-13-github-pages.md)). Search Console is still to do (user).
+   *2026-12-21:* the site moved to its own domain, https://termos.ji-eeo.com/, and the old address redirects there.
 7. *(Claude)* A month on, re-run the search baseline again; a new finding. Then decide on the AUR and crates.io.
