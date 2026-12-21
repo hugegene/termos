@@ -143,7 +143,9 @@ The site is also set as the repo's homepage.
 **Built (2026-12-21):**
 - Steps 1 and 2 done: the URLs are replaced and the repo's homepage is `https://termos.ji-eeo.com/`.
 - `https://termos.ji-eeo.com/social-preview.png`, the new `og:image`, already answers `200 image/png 220014B`.
-- Not done yet:
-  - step 3's push and the check of the redeployed page
-  - the `http://` → `https://` redirect, still a 200 when checked (see the finding)
-  - Search Console (user)
+- Step 3 done: pushing `8270f36` ran the `Pages` workflow (run 50756989307), which succeeded. On the live site, the
+  canonical URL, `og:url`, `og:image`, schema.org `url`, `robots.txt` and `sitemap.xml` all name
+  `https://termos.ji-eeo.com/`.
+- `http://termos.ji-eeo.com/` now returns `301 Moved Permanently` to `https://termos.ji-eeo.com/`. The 200 in the
+  finding was the setting still propagating.
+- Not done: Search Console (user).
