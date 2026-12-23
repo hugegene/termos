@@ -1,6 +1,6 @@
 # The docs pane also shows Markdown files that an agent writes with a shell command
 
-**Status:** built; tagged `v0.4.19` (2026-12-23), but the GitHub release is not published yet (see Changes) · **Date:** 2026-12-23 · **Related:**
+**Status:** built, and released in tos 0.4.19 (2026-12-23) · **Date:** 2026-12-23 · **Related:**
 [the docs pane and the agent launchers](2026-11-17-agent-plan-pane.md),
 [following filters to the agent's file](2026-11-27-docs-pane-follow-filter.md) · **Findings:**
 [the docs pane misses shell writes](../findings/2026-12-23-docs-pane-misses-shell-writes.md),
@@ -15,10 +15,10 @@
 - **2026-12-23, tagged:** the user said "Commit push tag and build local release". The fix is commit
   `2d9ecfb`; it passed CI on Linux and on a Mac; tos 0.4.19 is the tag `v0.4.19`, and `target/release/tos` was
   built from it.
-  - **The GitHub release is not published yet.** The release workflow built both Linux targets, but GitHub
-    cancelled the macOS build three times after 15 minutes each: "The job was not acquired by Runner of type
-    hosted … capacity constraints, jobs targeting macOS arm64 runners". Nothing in the code is involved. A
-    fourth attempt was started at 21:20 (+08). To try again:
+  - **The GitHub release was published at 21:26 (+08), on the fourth attempt,** with the tarballs for the three
+    targets. The release workflow built both Linux targets at once, but GitHub cancelled the macOS build three
+    times after 15 minutes each: "The job was not acquired by Runner of type hosted … capacity constraints,
+    jobs targeting macOS arm64 runners". Nothing in the code was involved. Each new attempt was
     `GH_TOKEN=$(gh auth token --user hugegene) gh run rerun 51332735776 --repo hugegene/termos --failed`.
   - **A session that was running during the build** cannot open a new docs pane until it is started again
     ([finding](../findings/2026-12-23-rebuilt-program-and-running-server.md)).
@@ -146,7 +146,7 @@ How the write now reaches the pane; only the first two steps are new:
    pane on it; one that only reads a file opens nothing.
 4. `docs/cli.md`: the hook runs after `Bash` too, the rule above, and the starting folder.
 5. Tried with a real Claude Code in an isolated session: the four cases of the finding's added section.
-6. Tagged `v0.4.19`, and `target/release/tos` built (2026-12-23). The GitHub release waits for a macOS runner.
+6. Released as tos 0.4.19, and `target/release/tos` built (2026-12-23).
 7. Yours, to have it in your own session: start `tos claude` again in a tab, so that it writes the new hook
    (whether a running Claude Code reads the hook's file again is not known). A tab whose docs pane is closed
    also needs the session started again before the pane can open, because the running server was started from
