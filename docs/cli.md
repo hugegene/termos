@@ -177,7 +177,7 @@ or `~` for home).
 
 `tos claude` starts Claude Code with two additions, for that session only. Nothing is written to Claude's own
 settings, and plain `claude` is unchanged.
-- **A hook** that runs `tos hook --agent claude` after each `Write`, `Edit` or `MultiEdit`.
+- **A hook** that runs `tos hook --agent claude` after each `Write`, `Edit`, `MultiEdit` or `Bash`.
 - **A few lines at the end of its system prompt,** in two parts:
   - you're inside `tos`, and the `.md` files you write in this folder show beside you;
   - how to explain, in replies and in the files it writes: draw relationships as plain-text diagrams, walk
@@ -190,6 +190,21 @@ settings, and plain `claude` is unchanged.
 Each `.md` file the agent then creates or edits **inside its working folder** shows in the tab's **docs pane**, on
 the tab's right, on top and open. Files in agents' own folders (`~/.claude`, `~/.codex`, `~/.gemini`, `~/.cursor`,
 `~/.grok`) never show, so Claude's memory doesn't.
+
+- **Written with a file tool** (`Write`, `Edit`, a patch): the file the call names.
+- **Written with a shell command** (since 2026-12-23): each file that the command's text names and that changed
+  while the command ran.
+  - `cat > docs/plan.md <<'E' …`, `sed -i 's/a/b/' notes.md` and `mv draft.md plan.md` show their file.
+  - `grep -n x README.md` shows nothing: `README.md` is named, but it didn't change.
+  - When one command changes several files, the ones it created go last, so the pane ends on a new file; among
+    the rest, the one changed last goes last. A file that `sed -i` replaces counts as created.
+  - Missed: a file the command doesn't name (a script that picks its own output name), and a name with a blank
+    in it or built from a variable (`$OUT/plan.md`).
+- **The working folder** is the folder the agent started in. For Claude Code it's also the folder its shell is
+  in: after `cd crates/tos`, a file written to `docs/plans/` (outside `crates/tos`) still shows, and a relative
+  name such as `notes.md` is looked for in `crates/tos` first, then in the starting folder.
+
+[The plan](plans/2026-12-23-docs-pane-shell-writes.md) has the rule's reasons and what else it misses.
 
 **The docs pane also lists the repository's other Markdown files,** below the agent's, most recently changed
 first. It lists the git repository it starts in, from its top folder: the tracked files and the new ones that
@@ -225,7 +240,8 @@ writes `docs/plans/2026-11-23-x.md`: it appears on top and opens, and the rest s
 | `tos gemini` | `GEMINI_CLI_SYSTEM_SETTINGS_PATH=FILE`, a settings file holding only the hook | none: `GEMINI_SYSTEM_MD` would replace its whole system prompt |
 
 Only `tos claude`'s flags have been checked against a real Claude Code; the others follow each agent's
-documentation. The files are in `~/.local/state/termos/agents/`.
+documentation. The same goes for shell commands: `tos gemini`'s hook also runs after `run_shell_command`, and
+`tos codex` and `tos agy` run theirs after every tool, but only Claude Code's `Bash` has been tried. The files are in `~/.local/state/termos/agents/`.
 [The plan](plans/2026-11-17-agent-plan-pane.md) and
 [the finding](findings/2026-11-21-agent-launch-flags.md) have the details.
 

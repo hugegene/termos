@@ -53,6 +53,9 @@
 - **2026-11-27:** the user asked for the docs pane to come out "in filtered mode, meaning /{doc name} so that the
   only document visible is it". Following now shows the file the agent wrote last alone, as a filter; `Esc`
   shows the rest. See [its plan](2026-11-27-docs-pane-follow-filter.md).
+- **2026-12-23:** the hook also runs after shell commands (`Bash` for Claude Code), and shows the Markdown
+  files a command names that changed while it ran; and the agent's folder is the one it started in, not only
+  its shell's. See [the plan](2026-12-23-docs-pane-shell-writes.md).
 
 ## Decision
 

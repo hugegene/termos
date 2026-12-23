@@ -2361,6 +2361,8 @@ fn run_hook(env: &Env, pane: u64, agent: &str, payload: &serde_json::Value) -> S
     use std::io::Write;
     let mut child = Command::new(TOS)
         .args(["hook", "--agent", agent])
+        // Only a test that sets it has it, even when the tests themselves run under Claude Code.
+        .env_remove("CLAUDE_PROJECT_DIR")
         .envs(env.vars.iter().map(|(k, v)| (k, v)))
         .env("TOS_SESSION", &env.session)
         .env("TOS_PANE_ID", pane.to_string())
@@ -2443,6 +2445,59 @@ fn docs_pane_shows_the_markdown_an_agent_writes() {
     wait("Ctrl+t d to bring it back", || env.panes().into_iter().find(|p| p["kind"] == "docs"));
     s.wait_for("later.md");
     assert_eq!(env.focused(), agent, "the focus stays on the agent");
+}
+
+/// A shell command's Markdown shows too: the files its text names that changed while it ran, looked for in the
+/// folder the agent started in as well as its shell's. Plan: docs/plans/2026-12-23-docs-pane-shell-writes.md.
+#[test]
+fn docs_pane_shows_the_markdown_a_shell_command_writes() {
+    let mut env = Env::new("e2e-docs-shell");
+    let work = env.root.join("work");
+    fs::create_dir_all(work.join("sub")).unwrap();
+    fs::write(work.join("README.md"), "# Read me\n").unwrap();
+    let made = Instant::now();
+    // Claude Code gives its hooks the folder it started in; the payload's `cwd` is its shell's folder.
+    env.set("CLAUDE_PROJECT_DIR", &work.to_string_lossy());
+    let s = env.attach(120, 30);
+    s.wait_for("$");
+    let agent = env.focused();
+    let bash = |cwd: &Path, command: &str| serde_json::json!({"cwd": cwd, "tool_name": "Bash", "tool_input": {"command": command}, "duration_ms": 20});
+
+    // A command that only reads a file, one written before the command began (with the 2 seconds the hook
+    // allows to spare): nothing opens.
+    sleep(Duration::from_millis(2300).saturating_sub(made.elapsed()));
+    assert_eq!(run_hook(&env, agent, "claude", &bash(&work, "grep -n Read README.md; cat missing.md")), "");
+    sleep(Duration::from_millis(300));
+    assert!(env.panes().iter().all(|p| p["kind"] != "docs"), "nothing should show yet");
+
+    // The shell has moved to work/sub, and a subshell writes into the folder the agent started in. The file is
+    // found there, and the docs pane starts there: it lists README.md too, which the command only mentions.
+    fs::write(work.join("notes.md"), "# Notes\n\nFrom the shell. See `README.md`.\n").unwrap();
+    let command = "(cd .. && cat > notes.md <<'E'\n# Notes\n\nFrom the shell. See `README.md`.\nE\n)";
+    run_hook(&env, agent, "claude", &bash(&work.join("sub"), command));
+    wait("the docs pane", || env.panes().into_iter().find(|p| p["kind"] == "docs"));
+    s.wait_for("From the shell.");
+    s.wait_for("/notes.md · 1 of 2 · following");
+    assert_eq!(env.focused(), agent, "the focus stays on the agent");
+
+    // A file that Write names by its full path shows, though it's outside the shell's folder.
+    fs::write(work.join("top.md"), "# Top\n\nWritten with the tool.\n").unwrap();
+    let write = serde_json::json!({"cwd": work.join("sub"), "tool_name": "Write",
+        "tool_input": {"file_path": work.join("top.md")}, "duration_ms": 20});
+    run_hook(&env, agent, "claude", &write);
+    s.wait_for("Written with the tool.");
+    s.wait_for("/top.md · 1 of 3 · following");
+
+    // One command creates a file and then edits an older one: following ends on the new file, and stays there.
+    fs::write(work.join("new.md"), "# New\n\nCreated by the shell.\n").unwrap();
+    sleep(Duration::from_millis(60));
+    fs::write(work.join("README.md"), "# Read me\n\nSee new.md.\n").unwrap();
+    let command = "cat > new.md <<'E'\n# New\n\nCreated by the shell.\nE\necho 'See new.md.' >> README.md";
+    run_hook(&env, agent, "claude", &bash(&work, command));
+    s.wait_for("/new.md · 1 of 4 · following");
+    sleep(Duration::from_millis(400));
+    let text = s.wait_for("Created by the shell.");
+    assert!(text.contains("/new.md · 1 of 4 · following"), "{text}");
 }
 
 /// Ctrl+t d with no agent: the docs pane lists the Markdown files of the focused pane's repository, from its top

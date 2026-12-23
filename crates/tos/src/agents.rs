@@ -1,15 +1,20 @@
 //! `tos claude`, `tos codex` and the other agent launchers, and `tos hook`, which their hooks run.
 //!
 //! A launcher starts the agent with two additions for that session only, and writes nothing to the agent's own
-//! files: a hook that runs `tos hook` after the agent writes a file, and a few lines added to its system prompt.
+//! files: a hook that runs `tos hook` after the agent writes a file or runs a shell command, and a few lines
+//! added to its system prompt.
 //! `tos hook` reads the tool call the agent hands it, and sends each Markdown file written inside the agent's
-//! working folder to the docs pane of the agent's tab (`tos action add-doc`).
-//! Plan: docs/plans/2026-11-17-agent-plan-pane.md; flags: docs/findings/2026-11-21-agent-launch-flags.md.
+//! working folder to the docs pane of the agent's tab (`tos action add-doc`): the files the call names by path,
+//! and the files a shell command names that changed while it ran.
+//! Plans: docs/plans/2026-11-17-agent-plan-pane.md and docs/plans/2026-12-23-docs-pane-shell-writes.md; flags:
+//! docs/findings/2026-11-21-agent-launch-flags.md.
 
 use std::ffi::OsString;
 use std::io::{Read, Write};
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{env, fs};
 
 use anyhow::{Context, bail};
@@ -71,6 +76,15 @@ conversation or other files, so restate the context and the names it relies on."
 /// Folders of the agents' own state. Files there never show, even inside the working folder: Claude's memory
 /// lives in `~/.claude/projects/<project>/memory/`, for example.
 const AGENT_DIRS: [&str; 5] = [".claude", ".codex", ".gemini", ".cursor", ".grok"];
+
+/// The time allowed between a shell command's end and its hook's start. Measured at 19 milliseconds for Claude
+/// Code (docs/findings/2026-12-23-claude-bash-hook-payload.md); the rest is to spare.
+const HOOK_DELAY: Duration = Duration::from_secs(2);
+/// How far back a file may have changed and still count as written by a shell command, when the agent doesn't
+/// say how long the command ran (an estimate, to tune).
+const UNTIMED_COMMAND: Duration = Duration::from_secs(10);
+/// The most words of one shell command that are looked up as files.
+const MAX_WORDS: usize = 256;
 
 /// The starting instructions: `agent-prompt.md` beside `config.kdl` if it exists (empty means none), else the
 /// default.
@@ -145,15 +159,16 @@ pub fn plan(agent: Agent, args: Vec<String>, prompt: Option<&str>, hook: &str, d
     match agent {
         Agent::Claude => {
             let settings = dir.join("claude/settings.json");
-            files.push((settings.clone(), pretty(&claude_style("PostToolUse", "Write|Edit|MultiEdit", hook))));
+            // `Bash` too: an agent also writes files with `cat > x.md <<'E'`, `sed -i` and the like.
+            files.push((settings.clone(), pretty(&claude_style("PostToolUse", "Write|Edit|MultiEdit|Bash", hook))));
             first.extend(["--settings".into(), path(&settings)]);
             if let Some(p) = prompt {
                 first.extend(["--append-system-prompt".into(), p.to_owned()]);
             }
         }
         Agent::Codex => {
-            // No matcher: every tool. Codex edits files with `apply_patch`, which may come as a shell command, and
-            // `tos hook` only acts on .md files anyway.
+            // No matcher: every tool. Codex edits files with `apply_patch`, which may come as a shell command, or
+            // with any other shell command, and `tos hook` only acts on .md files anyway.
             let hooks = format!(
                 "hooks.PostToolUse=[{{hooks=[{{type=\"command\",command={},timeout=10}}]}}]",
                 toml_string(hook)
@@ -195,7 +210,8 @@ pub fn plan(agent: Agent, args: Vec<String>, prompt: Option<&str>, hook: &str, d
             // A system settings file that holds only hooks: Gemini adds hook lists from every settings file to
             // each other, so the user's own hooks still run.
             let settings = dir.join("gemini/settings.json");
-            files.push((settings.clone(), pretty(&claude_style("AfterTool", "write_file|replace", hook))));
+            let tools = "write_file|replace|run_shell_command";
+            files.push((settings.clone(), pretty(&claude_style("AfterTool", tools, hook))));
             env.push(("GEMINI_CLI_SYSTEM_SETTINGS_PATH".into(), path(&settings)));
         }
     }
@@ -283,19 +299,112 @@ pub fn named_files(payload: &Value) -> Vec<String> {
     out
 }
 
-/// The file to show for `raw`, a path a tool call named: only an existing Markdown file inside `cwd`, and not
-/// inside an agent's own folder under one of `homes`.
-pub fn keep(raw: &str, cwd: &Path, homes: &[PathBuf]) -> Option<PathBuf> {
-    let p = Path::new(raw);
+/// The text of the shell commands in a tool call: strings, and lists of strings, under keys that mention a
+/// command (`command`, `cmd`, agy's `command_line`).
+pub fn command_texts(payload: &Value) -> Vec<String> {
+    fn walk(v: &Value, is_command: bool, out: &mut Vec<String>) {
+        match v {
+            Value::String(s) if is_command => out.push(s.clone()),
+            Value::Array(items) => items.iter().for_each(|i| walk(i, is_command, out)),
+            Value::Object(map) => {
+                for (k, v) in map {
+                    let k = k.to_ascii_lowercase();
+                    walk(v, k.contains("command") || k.contains("cmd"), out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for input in tool_inputs(payload) {
+        walk(input, false, &mut out);
+    }
+    out
+}
+
+/// The words of a shell command that look like Markdown files: those ending in `.md` or `.markdown`. A word
+/// ends at a blank, a quote or a shell operator, so `> x.md`, `--output=x.md` and `"x.md"` all name `x.md`, and
+/// a name with a blank in it is missed. At most `MAX_WORDS`, each once.
+pub fn markdown_words(command: &str) -> Vec<String> {
+    const ENDS: &str = "\"'`;|&<>()[]{}=,*?$!#";
+    let mut out: Vec<String> = Vec::new();
+    for word in command.split(|c: char| c.is_whitespace() || ENDS.contains(c)) {
+        let lower = word.to_ascii_lowercase();
+        let named = [".md", ".markdown"].iter().any(|ext| lower.len() > ext.len() && lower.ends_with(ext));
+        if named && !out.iter().any(|w| w == word) {
+            out.push(word.to_owned());
+            if out.len() == MAX_WORDS {
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// When the tool call began, as near as its payload says, less `HOOK_DELAY`. Claude Code gives the time the call
+/// ran (`duration_ms`); for an agent that doesn't, it's taken to be `UNTIMED_COMMAND`.
+pub fn began(payload: &Value, now: SystemTime) -> SystemTime {
+    let ran = match payload["duration_ms"].as_f64() {
+        Some(ms) if ms >= 0.0 => Duration::from_millis(ms.min(1e12) as u64),
+        _ => UNTIMED_COMMAND,
+    };
+    now.checked_sub(ran + HOOK_DELAY).unwrap_or(UNIX_EPOCH)
+}
+
+/// When `file` last changed, in its content (mtime) or in its name and attributes (ctime, which `mv` moves and
+/// mtime doesn't), and when it was created, if the file system says.
+fn times(file: &Path) -> Option<(SystemTime, Option<SystemTime>)> {
+    let meta = fs::metadata(file).ok()?;
+    let secs = u64::try_from(meta.ctime()).ok()?;
+    let ctime = UNIX_EPOCH + Duration::new(secs, u32::try_from(meta.ctime_nsec()).unwrap_or(0));
+    let changed = meta.modified().map_or(ctime, |mtime| mtime.max(ctime));
+    Some((changed, meta.created().ok()))
+}
+
+/// The Markdown files a tool call wrote, in the order to show them: the docs pane, while following, ends on the
+/// last. First the files the call names by path (`Write`, `Edit`, a patch). Then, for a shell command, the files
+/// its text names that changed at or after `since`, when the command began: a file it only read stays out.
+/// The files it created go last, so a new file outranks an old one edited a moment later.
+pub fn written(payload: &Value, folders: &[PathBuf], homes: &[PathBuf], since: SystemTime) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for raw in named_files(payload) {
+        if let Some(file) = keep(&raw, folders, homes).filter(|f| !out.contains(f)) {
+            out.push(file);
+        }
+    }
+    let mut by_shell: Vec<(bool, SystemTime, PathBuf)> = Vec::new();
+    for word in command_texts(payload).iter().flat_map(|command| markdown_words(command)) {
+        let Some(file) = keep(&word, folders, homes) else { continue };
+        if out.contains(&file) || by_shell.iter().any(|(_, _, f)| *f == file) {
+            continue;
+        }
+        let Some((changed, created)) = times(&file) else { continue };
+        if changed >= since {
+            by_shell.push((created.is_some_and(|at| at >= since), changed, file));
+        }
+    }
+    by_shell.sort();
+    out.extend(by_shell.into_iter().map(|(_, _, file)| file));
+    out
+}
+
+/// The file to show for `raw`, a path a tool call named: only an existing Markdown file inside one of `folders`
+/// (the agent's shell's folder, then the one the agent started in), and not inside an agent's own folder under
+/// one of `homes`. A relative path is looked for in each folder in turn; `~/` is the first of `homes`.
+pub fn keep(raw: &str, folders: &[PathBuf], homes: &[PathBuf]) -> Option<PathBuf> {
+    let p = match (raw.strip_prefix("~/"), homes.first()) {
+        (Some(rest), Some(home)) => home.join(rest),
+        _ => PathBuf::from(raw),
+    };
     let ext = p.extension()?.to_str()?.to_ascii_lowercase();
     if ext != "md" && ext != "markdown" {
         return None;
     }
-    let file = cwd.join(p).canonicalize().ok().filter(|f| f.is_file())?;
-    let cwd = cwd.canonicalize().ok()?;
-    if !file.starts_with(&cwd) {
-        return None;
-    }
+    let roots: Vec<PathBuf> = folders.iter().filter_map(|f| f.canonicalize().ok()).collect();
+    let file = folders
+        .iter()
+        .filter_map(|folder| folder.join(&p).canonicalize().ok())
+        .find(|file| file.is_file() && roots.iter().any(|root| file.starts_with(root)))?;
     (!in_agent_dir(&file, homes)).then_some(file)
 }
 
@@ -309,7 +418,7 @@ pub fn in_agent_dir(file: &Path, homes: &[PathBuf]) -> bool {
 pub fn hook(agent: Agent) {
     let mut input = String::new();
     let _ = std::io::stdin().read_to_string(&mut input);
-    let result = hook_inner(&input);
+    let result = hook_inner(agent, &input);
     if env::var_os("TOS_HOOK_LOG").is_some() {
         log_hook(agent, &input, &result);
     }
@@ -318,7 +427,7 @@ pub fn hook(agent: Agent) {
     }
 }
 
-fn hook_inner(input: &str) -> anyhow::Result<Vec<PathBuf>> {
+fn hook_inner(agent: Agent, input: &str) -> anyhow::Result<Vec<PathBuf>> {
     let (Ok(session), Some(pane)) =
         (env::var("TOS_SESSION"), env::var("TOS_PANE_ID").ok().and_then(|p| p.parse().ok()))
     else {
@@ -329,17 +438,24 @@ fn hook_inner(input: &str) -> anyhow::Result<Vec<PathBuf>> {
         Some(dir) => PathBuf::from(dir),
         None => env::current_dir()?,
     };
-    let mut shown = Vec::new();
-    for raw in named_files(&payload) {
-        let Some(file) = keep(&raw, &cwd, paths::home_dirs()) else { continue };
-        if shown.contains(&file) {
-            continue;
-        }
-        let action = CliAction::AddDoc { pane: Some(pane), path: file.clone(), cwd: Some(cwd.clone()) };
-        client::command(&session, Command::Action(action))?;
-        shown.push(file);
+    // Claude Code's `cwd` is its shell's folder, which a `cd` moves for every later call; the folder Claude
+    // started in is in CLAUDE_PROJECT_DIR (docs/findings/2026-12-23-claude-bash-hook-payload.md).
+    let started = match agent {
+        Agent::Claude => env::var_os("CLAUDE_PROJECT_DIR").map(PathBuf::from).filter(|dir| dir.is_absolute()),
+        _ => None,
+    };
+    let mut folders = vec![cwd];
+    if let Some(dir) = started.filter(|dir| *dir != folders[0]) {
+        folders.push(dir);
     }
-    Ok(shown)
+    let files = written(&payload, &folders, paths::home_dirs(), began(&payload, SystemTime::now()));
+    // The docs pane starts in the folder the agent started in, and names the files from there.
+    let folder = folders.last().cloned();
+    for file in &files {
+        let action = CliAction::AddDoc { pane: Some(pane), path: file.clone(), cwd: folder.clone() };
+        client::command(&session, Command::Action(action))?;
+    }
+    Ok(files)
 }
 
 /// With `TOS_HOOK_LOG` set, each call and what came of it goes to `agents/hook.log` in the state folder.
@@ -402,17 +518,146 @@ mod tests {
             fs::write(&p, "x").unwrap();
         }
         let homes = [root.clone()];
-        assert_eq!(keep("docs/x.md", &work, &homes), Some(work.join("docs/x.md")));
+        let folders = [work.clone()];
+        assert_eq!(keep("docs/x.md", &folders, &homes), Some(work.join("docs/x.md")));
         assert_eq!(
-            keep(&work.join("notes.MARKDOWN").to_string_lossy(), &work, &homes),
+            keep(&work.join("notes.MARKDOWN").to_string_lossy(), &folders, &homes),
             Some(work.join("notes.MARKDOWN"))
         );
-        assert_eq!(keep("main.rs", &work, &homes), None);
-        assert_eq!(keep("../elsewhere.md", &work, &homes), None);
-        assert_eq!(keep("missing.md", &work, &homes), None);
+        assert_eq!(keep("main.rs", &folders, &homes), None);
+        assert_eq!(keep("../elsewhere.md", &folders, &homes), None);
+        assert_eq!(keep("missing.md", &folders, &homes), None);
+        // `~/` is the home folder, as the shell would have it.
+        assert_eq!(keep("~/work/docs/x.md", &folders, &homes), Some(work.join("docs/x.md")));
+        assert_eq!(keep("~/elsewhere.md", &folders, &homes), None);
         // An agent's own folder never shows, even when the agent runs in the folder that holds it.
-        assert_eq!(keep(".claude/m.md", &work, std::slice::from_ref(&work)), None);
-        assert_eq!(keep("work/.claude/m.md", &root, &[]), Some(work.join(".claude/m.md")));
+        assert_eq!(keep(".claude/m.md", &folders, std::slice::from_ref(&work)), None);
+        assert_eq!(keep("work/.claude/m.md", std::slice::from_ref(&root), &[]), Some(work.join(".claude/m.md")));
+    }
+
+    #[test]
+    fn the_folder_the_agent_started_in_counts_when_its_shell_has_moved() {
+        // docs/findings/2026-12-23-claude-bash-hook-payload.md: after `cd docs`, Claude's `cwd` is work/docs.
+        let dir = tempfile::tempdir().unwrap();
+        let work = dir.path().canonicalize().unwrap().join("work");
+        fs::create_dir_all(work.join("docs")).unwrap();
+        for f in ["README.md", "docs/x.md"] {
+            fs::write(work.join(f), "x").unwrap();
+        }
+        let moved = [work.join("docs")];
+        let both = [work.join("docs"), work.clone()];
+        // By its full path, as `Write` names it: outside the shell's folder, inside the starting one.
+        let readme = work.join("README.md").to_string_lossy().into_owned();
+        assert_eq!(keep(&readme, &moved, &[]), None);
+        assert_eq!(keep(&readme, &both, &[]), Some(work.join("README.md")));
+        // A relative name is looked for in the shell's folder first, then in the starting one.
+        assert_eq!(keep("x.md", &both, &[]), Some(work.join("docs/x.md")));
+        assert_eq!(keep("../README.md", &both, &[]), Some(work.join("README.md")));
+        assert_eq!(keep("README.md", &both, &[]), Some(work.join("README.md")));
+        assert_eq!(keep("../../outside.md", &both, &[]), None);
+    }
+
+    #[test]
+    fn a_shell_commands_words_that_look_like_markdown() {
+        // The shape of the command that the docs pane missed (docs/findings/2026-12-23-docs-pane-misses-shell-writes.md).
+        let command = "cat > /w/fact-check.md <<'E'\n# A fact check\n\nSee `money-flow.md`, [the plan](docs/plan.md#steps) \
+                       and notes.md.\nE\npython3 /tmp/e3.py; cd /w; grep -n -A12 \"Broadcom\" strategy.md; git status --short .";
+        assert_eq!(
+            markdown_words(command),
+            ["/w/fact-check.md", "money-flow.md", "docs/plan.md", "strategy.md"],
+            "`notes.md.` ends a sentence, so it isn't a name"
+        );
+        assert_eq!(
+            markdown_words("pandoc a.docx --output=out.md && tee -a \"LOG.MD\" <x.markdown >>~/n.md;mv a.md b.md"),
+            ["out.md", "LOG.MD", "x.markdown", "~/n.md", "a.md", "b.md"]
+        );
+        // Not Markdown, no name before the ending, and each name once.
+        assert!(markdown_words("md5sum x.md5 .md a.mdx README").is_empty());
+        assert_eq!(markdown_words("cat a.md a.md"), ["a.md"]);
+        assert_eq!(markdown_words(&"x.md y.md ".repeat(MAX_WORDS)).len(), 2);
+        let many: String = (0..MAX_WORDS + 9).map(|i| format!("f{i}.md ")).collect();
+        assert_eq!(markdown_words(&many).len(), MAX_WORDS);
+    }
+
+    #[test]
+    fn each_agents_payload_gives_its_shell_command() {
+        // Claude Code and Gemini: tool_input.command. The description isn't a command.
+        let claude =
+            json!({"tool_name": "Bash", "tool_input": {"command": "cat > x.md", "description": "Write notes.md"}});
+        assert_eq!(command_texts(&claude), ["cat > x.md"]);
+        // Codex: a list of arguments, or `cmd`.
+        assert_eq!(
+            command_texts(&json!({"tool_input": {"command": ["bash", "-lc", "echo > y.md"]}})),
+            ["bash", "-lc", "echo > y.md"]
+        );
+        assert_eq!(command_texts(&json!({"tool_input": {"cmd": "echo > y.md", "workdir": "/w"}})), ["echo > y.md"]);
+        // agy: toolCall.args, in either spelling.
+        assert_eq!(
+            command_texts(&json!({"toolCall": {"args": {"CommandLine": "touch z.md", "Cwd": "/w"}}})),
+            ["touch z.md"]
+        );
+        assert_eq!(command_texts(&json!({"toolCall": {"args": {"command_line": "touch z.md"}}})), ["touch z.md"]);
+        // A file tool has none: what it writes isn't read as a command.
+        let write = json!({"tool_name": "Write", "tool_input": {"file_path": "/w/a.md", "content": "run `cat b.md`"}});
+        assert!(command_texts(&write).is_empty());
+    }
+
+    #[test]
+    fn a_command_began_its_duration_ago_and_a_little_more() {
+        let now = UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let ago = |payload: Value| now.duration_since(began(&payload, now)).unwrap();
+        // Claude Code says how long the call ran.
+        assert_eq!(ago(json!({"duration_ms": 3041})), Duration::from_millis(3041) + HOOK_DELAY);
+        assert_eq!(ago(json!({"duration_ms": 0})), HOOK_DELAY);
+        // An agent that doesn't, or says nonsense.
+        assert_eq!(ago(json!({})), UNTIMED_COMMAND + HOOK_DELAY);
+        assert_eq!(ago(json!({"duration_ms": -5})), UNTIMED_COMMAND + HOOK_DELAY);
+        assert_eq!(ago(json!({"duration_ms": "soon"})), UNTIMED_COMMAND + HOOK_DELAY);
+        // Nonsense the other way is cut short and overflows nothing: every file then counts as changed.
+        assert!(began(&json!({"duration_ms": 1e300}), now) < UNIX_EPOCH);
+    }
+
+    #[test]
+    fn a_shell_command_shows_the_markdown_it_changed_the_new_file_last() {
+        let pause = || std::thread::sleep(Duration::from_millis(60));
+        let dir = tempfile::tempdir().unwrap();
+        let work = dir.path().canonicalize().unwrap().join("work");
+        fs::create_dir_all(&work).unwrap();
+        // Before the command: the strategy, and a file its text only mentions.
+        fs::write(work.join("strategy.md"), "# Strategy\n").unwrap();
+        fs::write(work.join("money-flow.md"), "# Money\n").unwrap();
+        fs::write(work.join("data.csv"), "a,b\n").unwrap();
+        // File times come from a coarser clock than `SystemTime::now`, so leave a gap on each side.
+        pause();
+        let since = SystemTime::now();
+        pause();
+        // The command: it creates the fact check, then a script it runs edits the strategy.
+        fs::write(work.join("fact-check.md"), "# A fact check\n").unwrap();
+        pause();
+        fs::write(work.join("strategy.md"), "# Strategy\n\nSee the fact check.\n").unwrap();
+        fs::write(work.join("data.csv"), "a,b\n1,2\n").unwrap();
+        let command = format!(
+            "cat > {}/fact-check.md <<'E'\n# A fact check\nSee `money-flow.md`.\nE\npython3 /tmp/e3.py > data.csv; \
+             grep -n Broadcom strategy.md missing.md",
+            work.display()
+        );
+        let bash = json!({"tool_name": "Bash", "tool_input": {"command": command}});
+        let folders = [work.clone()];
+        // The strategy changed last, but the fact check is new, so it goes last: following ends on it.
+        assert_eq!(written(&bash, &folders, &[], since), [work.join("strategy.md"), work.join("fact-check.md")]);
+        // A later command that only reads them shows nothing.
+        pause();
+        let later = SystemTime::now();
+        assert!(written(&bash, &folders, &[], later).is_empty());
+        // A rename counts as a change, though the content's time stays.
+        pause();
+        fs::rename(work.join("money-flow.md"), work.join("flow.md")).unwrap();
+        let mv = json!({"tool_input": {"command": "mv money-flow.md flow.md && cat strategy.md"}});
+        assert_eq!(written(&mv, &folders, &[], later), [work.join("flow.md")]);
+        // A file named by path shows whatever its time, first, and once.
+        let both =
+            json!({"tool_input": {"file_path": work.join("strategy.md"), "command": "touch strategy.md flow.md"}});
+        assert_eq!(written(&both, &folders, &[], later), [work.join("strategy.md"), work.join("flow.md")]);
     }
 
     #[test]
@@ -428,7 +673,7 @@ mod tests {
             ["--settings", "/s/agents/claude/settings.json", "--append-system-prompt", "Hi", "--resume"]
         );
         let settings: Value = serde_json::from_str(&c.files[0].1).unwrap();
-        assert_eq!(settings["hooks"]["PostToolUse"][0]["matcher"], "Write|Edit|MultiEdit");
+        assert_eq!(settings["hooks"]["PostToolUse"][0]["matcher"], "Write|Edit|MultiEdit|Bash");
         assert_eq!(settings["hooks"]["PostToolUse"][0]["hooks"][0]["command"], hook);
 
         let x = plan(Agent::Codex, args.clone(), Some("say \"hi\"\nok"), hook, dir);
@@ -443,6 +688,8 @@ mod tests {
 
         let g = plan(Agent::Gemini, args.clone(), Some("Hi"), hook, dir);
         assert_eq!(g.args, ["--resume"], "Gemini has no way to add to its prompt");
+        let settings: Value = serde_json::from_str(&g.files[0].1).unwrap();
+        assert_eq!(settings["hooks"]["AfterTool"][0]["matcher"], "write_file|replace|run_shell_command");
         assert_eq!(
             g.env,
             [("GEMINI_CLI_SYSTEM_SETTINGS_PATH".to_owned(), "/s/agents/gemini/settings.json".to_owned())]
