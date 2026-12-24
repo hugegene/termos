@@ -41,6 +41,31 @@ pub fn home_dirs() -> &'static [PathBuf] {
     })
 }
 
+/// The file this program started from, as the system gave it the first time it was asked.
+static PROGRAM: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+
+/// Asks the system which file this program started from, and keeps the answer. `main` calls it first: the answer
+/// is only good until the file is replaced (a build, `tos update`), after which Linux gives `<path> (deleted)`.
+/// A session's server lives for days, so asking when the path is needed is too late.
+/// Plan: docs/plans/2026-12-24-replaced-program-file.md.
+pub fn remember_program() {
+    PROGRAM.get_or_init(|| env::current_exe().ok());
+}
+
+/// The `tos` to start more of this program with (a session's server, a docs viewer): the file this one started
+/// from while a file is at that path, else `tos`, for the system to find on PATH. A later `tos update` removes
+/// the folder of the version before last, so the path can hold nothing.
+pub fn program() -> PathBuf {
+    program_or_tos(PROGRAM.get_or_init(|| env::current_exe().ok()).as_deref())
+}
+
+fn program_or_tos(started_from: Option<&Path>) -> PathBuf {
+    match started_from {
+        Some(path) if path.is_file() => path.to_owned(),
+        _ => PathBuf::from("tos"),
+    }
+}
+
 /// Folder for logs. `TOS_STATE_DIR` overrides it.
 pub fn state_dir() -> PathBuf {
     env::var_os("TOS_STATE_DIR").map(PathBuf::from).unwrap_or_else(default_state_dir)
@@ -182,6 +207,26 @@ pub fn session_names() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn more_of_this_program_starts_from_its_own_file_while_one_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("tos");
+        fs::write(&file, "").unwrap();
+        assert_eq!(program_or_tos(Some(&file)), file);
+        // Replaced by a new file under the same name, as a build does: still that path.
+        fs::remove_file(&file).unwrap();
+        fs::write(&file, "new").unwrap();
+        assert_eq!(program_or_tos(Some(&file)), file);
+        // Gone, a folder, what Linux says once the file is gone, or unknown: the `tos` on PATH.
+        fs::remove_file(&file).unwrap();
+        assert_eq!(program_or_tos(Some(&file)), Path::new("tos"));
+        assert_eq!(program_or_tos(Some(dir.path())), Path::new("tos"));
+        assert_eq!(program_or_tos(Some(&dir.path().join("tos (deleted)"))), Path::new("tos"));
+        assert_eq!(program_or_tos(None), Path::new("tos"));
+        // This test's own binary is a file, so it is what `program` gives.
+        assert_eq!(program(), env::current_exe().unwrap());
+    }
 
     #[test]
     fn tb_folders_move_once_and_not_while_tb_runs() {

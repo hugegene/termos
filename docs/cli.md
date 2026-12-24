@@ -421,6 +421,12 @@ as Claude Code does:
   to move them to the new version: detach (Ctrl+O d), end them with `tos kill-all -y`, then attach again,
   which restores their tabs and panes. A `tos` that the installer didn't put there, such as a `cargo build`, is never
   replaced: `tos update` says so and stops.
+- **A session left running** keeps the program it started with. When it needs more of that program (the
+  viewer of a docs pane, or the server of a session you switch to), it starts the file at the path it started
+  from. That is the same version after one `tos update`, since the version before is kept, and the new file
+  after a `cargo build`. Once nothing is at that path (a second `tos update` removes the folder of the version
+  before last), it starts the `tos` on `PATH`. Since 2026-12-24;
+  [the plan](plans/2026-12-24-replaced-program-file.md).
 - **The notice:** each session's server checks for a newer release, asking GitHub at most once a day per
   machine. The answer is kept in `~/.local/state/termos/update-check`. A newer release shows in the status
   bar as `tos 0.3.2 is available: run tos update`, a segment with the id `update`.

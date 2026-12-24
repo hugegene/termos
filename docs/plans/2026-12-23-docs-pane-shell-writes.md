@@ -22,6 +22,8 @@
     `GH_TOKEN=$(gh auth token --user hugegene) gh run rerun 51332735776 --repo hugegene/termos --failed`.
   - **A session that was running during the build** cannot open a new docs pane until it is started again
     ([finding](../findings/2026-12-23-rebuilt-program-and-running-server.md)).
+- **2026-12-24:** that last point has its own plan, built the same day:
+  [a running `tos` keeps working after its program file is replaced](2026-12-24-replaced-program-file.md).
 
 ## Decision
 

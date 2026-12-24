@@ -369,6 +369,7 @@ fn start(session: &str, run_commands: bool) -> anyhow::Result<()> {
 }
 
 fn main() -> ExitCode {
+    paths::remember_program();
     match run(Cli::parse()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

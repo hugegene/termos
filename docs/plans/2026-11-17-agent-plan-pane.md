@@ -56,6 +56,9 @@
 - **2026-12-23:** the hook also runs after shell commands (`Bash` for Claude Code), and shows the Markdown
   files a command names that changed while it ran; and the agent's folder is the one it started in, not only
   its shell's. See [the plan](2026-12-23-docs-pane-shell-writes.md).
+- **2026-12-24:** the server starts the docs viewer from the path it remembered when it started, or from the
+  `tos` on `PATH` once no file is there, so a build or `tos update` under a running session no longer stops
+  docs panes from opening. See [the plan](2026-12-24-replaced-program-file.md).
 
 ## Decision
 

@@ -53,9 +53,10 @@ pub fn viewer_list(cmd: &[String]) -> Option<PathBuf> {
     }
 }
 
-/// The command line of a docs viewer on `list`, run by this `tos`.
+/// The command line of a docs viewer on `list`, run by this `tos`: the file it started from, which may have been
+/// replaced since, or the `tos` on PATH once nothing is at that path (`paths::program`).
 pub fn viewer_command(list: &Path) -> Vec<String> {
-    let exe = std::env::current_exe().map_or_else(|_| "tos".to_owned(), |p| p.to_string_lossy().into_owned());
+    let exe = paths::program().to_string_lossy().into_owned();
     vec![exe, "docs".into(), "--list".into(), list.to_string_lossy().into_owned()]
 }
 

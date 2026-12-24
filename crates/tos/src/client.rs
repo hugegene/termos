@@ -38,8 +38,10 @@ pub fn ensure_server(session: &str, run_commands: bool) -> anyhow::Result<bool> 
         return Ok(false);
     }
     paths::ensure_private_dir(&paths::socket_dir())?;
-    let exe = env::current_exe().context("finding the tos program")?;
-    let mut cmd = std::process::Command::new(exe);
+    // Not the system's answer now: an attached client gets here again after `switch-session`, and its program
+    // file may have been replaced since it started.
+    let exe = paths::program();
+    let mut cmd = std::process::Command::new(&exe);
     cmd.arg("__server").arg(session);
     if run_commands {
         cmd.arg("--run-commands");
@@ -49,7 +51,7 @@ pub fn ensure_server(session: &str, run_commands: bool) -> anyhow::Result<bool> 
     unsafe {
         cmd.pre_exec(|| rustix::process::setsid().map(drop).map_err(io::Error::from));
     }
-    let mut child = cmd.spawn().context("starting the session server")?;
+    let mut child = cmd.spawn().with_context(|| format!("starting the session server ({})", exe.display()))?;
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         if connect(session).is_ok() {

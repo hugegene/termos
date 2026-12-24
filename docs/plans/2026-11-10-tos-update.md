@@ -128,6 +128,11 @@ says to run `tos kill`, and attaching again restores the session under 0.2.2.
   gives the same three steps.
   - **Tests:** a unit test for the wording, and `update_replaces_an_installed_tos_and_keeps_the_one_before`
     now starts a session first and checks the hint names it.
+- [x] **A session left running across updates** (2026-12-24, the user's go-ahead): it still opens docs panes
+  and starts the sessions it is switched to. It starts them from the path it remembered when it started: the
+  same version after one update, since that version is kept, and the `tos` on `PATH` after a second update
+  removes its folder. Before, the second case failed, and so did installing the same version again. See
+  [the plan](2026-12-24-replaced-program-file.md).
 
 ## Open questions
 

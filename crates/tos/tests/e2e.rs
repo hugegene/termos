@@ -163,6 +163,11 @@ struct Screen {
 
 impl Screen {
     fn spawn(env: &Env, args: &[&str], cols: u16, rows: u16) -> Screen {
+        Screen::spawn_program(env, Path::new(TOS), args, cols, rows)
+    }
+
+    /// Like `spawn`, with `program` in place of this build's `tos`: a copy of it that a test goes on to replace.
+    fn spawn_program(env: &Env, program: &Path, args: &[&str], cols: u16, rows: u16) -> Screen {
         let proxy = Proxy::default();
         let size = Size(usize::from(cols), usize::from(rows));
         let config = Config { kitty_keyboard: env.kitty_keys, ..Config::default() };
@@ -170,7 +175,10 @@ impl Screen {
         let mut vars: HashMap<String, String> = env.vars.iter().cloned().collect();
         vars.insert("TERM".into(), "xterm-256color".into());
         let options = tty::Options {
-            shell: Some(tty::Shell::new(TOS.into(), args.iter().map(|s| s.to_string()).collect())),
+            shell: Some(tty::Shell::new(
+                program.to_string_lossy().into_owned(),
+                args.iter().map(|s| s.to_string()).collect(),
+            )),
             working_directory: Some(env.root.clone()),
             drain_on_exit: true,
             env: vars,
@@ -1439,6 +1447,78 @@ fn switch_session_and_watch() {
     w.send(b"q");
     w.wait_exit();
     assert!(env.ok(&["ls"]).contains(&format!("{other} [1 tabs, 1 attached]")));
+}
+
+/// A session whose own copy of `tos` the test can replace. Returns the copy, `<root>/bin/tos`, and `<root>/later`,
+/// an empty folder at the front of the session's PATH: a `tos` put there later is the one found by name.
+fn env_with_its_own_program(session: &str) -> (Env, PathBuf, PathBuf) {
+    let mut env = Env::new(session);
+    let (bin, later) = (env.root.join("bin"), env.root.join("later"));
+    fs::create_dir_all(&bin).unwrap();
+    fs::create_dir_all(&later).unwrap();
+    fs::copy(TOS, bin.join("tos")).unwrap();
+    env.set("PATH", &format!("{}:{}", later.display(), std::env::var("PATH").unwrap_or_default()));
+    (env, bin.join("tos"), later)
+}
+
+/// Puts a new file under the program's name, as a build and the installer do (copy, then rename over it). The
+/// file a running `tos` started from is then gone, and Linux gives its path as `<path> (deleted)`.
+fn replace_program(program: &Path) {
+    let new = program.with_file_name(".tos.new");
+    fs::copy(TOS, &new).unwrap();
+    fs::rename(&new, program).unwrap();
+}
+
+/// A session's server still opens a docs pane after its program file is replaced: it starts the viewer from the
+/// path it started from itself, and from the `tos` on PATH once no file has that path.
+/// Plan: docs/plans/2026-12-24-replaced-program-file.md.
+#[test]
+fn docs_pane_opens_after_the_program_file_is_replaced() {
+    let (env, program, later) = env_with_its_own_program("e2e-replaced");
+    let s = Screen::spawn_program(&env, &program, &["-s", &env.session, "attach"], 100, 30);
+    s.wait_for("$");
+    let docs = || env.panes().into_iter().find(|p| p["kind"] == "docs");
+
+    replace_program(&program);
+    env.tos(&["action", "toggle-docs"]);
+    let pane = wait("the docs pane, from the new file", docs);
+    let command = pane["terminal_command"].as_str().unwrap();
+    assert!(command.starts_with(&format!("{} docs --list ", program.display())), "{command}");
+
+    // The file gone for good, as when a later `tos update` removes the version's folder.
+    env.tos(&["action", "toggle-docs"]);
+    wait("the docs pane to close", || docs().is_none().then_some(()));
+    fs::remove_file(&program).unwrap();
+    std::os::unix::fs::symlink(TOS, later.join("tos")).unwrap();
+    env.tos(&["action", "toggle-docs"]);
+    let pane = wait("the docs pane, from the tos on PATH", docs);
+    let command = pane["terminal_command"].as_str().unwrap();
+    assert!(command.starts_with("tos docs --list "), "{command}");
+    s.wait_for("docs · 0");
+}
+
+/// An attached client still starts the session it is switched to after its program file is replaced.
+#[test]
+fn switch_session_starts_one_after_the_program_file_is_replaced() {
+    let (env, program, later) = env_with_its_own_program("e2e-replaced-switch");
+    let s = Screen::spawn_program(&env, &program, &["-s", &env.session, "attach"], 100, 30);
+    s.wait_for("$");
+    let attached = |session: &str| {
+        let line = format!("{session} [1 tabs, 1 attached]");
+        wait(&line, || env.ok(&["ls"]).contains(&line).then_some(()));
+    };
+
+    replace_program(&program);
+    let second = format!("{}-2", env.session);
+    env.tos(&["action", "switch-session", &second]);
+    attached(&second);
+
+    fs::remove_file(&program).unwrap();
+    std::os::unix::fs::symlink(TOS, later.join("tos")).unwrap();
+    let third = format!("{}-3", env.session);
+    env.ok(&["-s", &second, "action", "switch-session", &third]);
+    attached(&third);
+    s.wait_for("$");
 }
 
 /// Keys bound in config.kdl, in zellij's syntax: Run a command, type text; reload-config reports what it
