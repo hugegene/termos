@@ -1,6 +1,6 @@
 # A running `tos` keeps working after its program file is replaced
 
-**Status:** built (2026-12-24) · **Date:** 2026-12-24 · **Related:**
+**Status:** built, and released in tos 0.4.20 (2026-12-24) · **Date:** 2026-12-24 · **Related:**
 [the docs pane and the agent launchers](2026-11-17-agent-plan-pane.md), [`tos update`](2026-11-10-tos-update.md),
 [the docs pane also shows shell-written Markdown](2026-12-23-docs-pane-shell-writes.md) · **Findings:**
 [a running server cannot open a docs pane after its program file is replaced](../findings/2026-12-23-rebuilt-program-and-running-server.md),
@@ -32,6 +32,15 @@
     unit tests (1 ignored) and 55 end-to-end tests (3 ignored). `cargo clippy` is clean for Linux and for
     `aarch64-apple-darwin`, and `cargo fmt -p tos -p finder-core -- --check` is clean.
   - **Not yet run:** the tests on a Mac. CI does that after a push.
+- **2026-12-24, released:** asked "Want me to commit this on main, push it, tag it as tos 0.4.20, and build the
+  local release?", the user said "yes".
+  - **The fix is commit `c51e16a`.** It passed CI on Linux and on a Mac, where the two new end-to-end tests ran
+    for the first time and passed. The macOS job needed a second attempt: GitHub cancelled the first after 15
+    minutes with no runner ("capacity constraints, jobs targeting macOS arm64 runners"), as it did on
+    2026-12-23.
+  - **tos 0.4.20 is commit `e9f363a`, the tag `v0.4.20`.** The GitHub release was published at 09:31 (+08) on
+    the first attempt, with `install.sh` and the tarballs for the three targets.
+  - **`target/release/tos` was built from it** and reports `tos 0.4.20`.
 
 ## Decision
 
@@ -140,13 +149,14 @@ The same session, had it been installed with the installer and started from
 - **Nothing at the path and no `tos` on `PATH`** (a build that was cleaned away, with no installed `tos`): it
   still fails. The message now names the program it tried: `Failed to spawn command 'tos'`, or
   `starting the session server (tos)`.
-- **macOS is not measured here.** The standard library's documentation says the system there gives the path the
-  program started with, which does not change, so only the "nothing at the path" case fails on macOS today
-  (an **estimate**). The two new end-to-end tests run on macOS in CI.
+- **What the old code did on macOS is not measured.** The standard library's documentation says the system
+  there gives the path the program started with, which does not change, so only the "nothing at the path" case
+  would have failed there (an **estimate**). The fix itself holds on macOS: the two new end-to-end tests passed
+  on a Mac in CI on 2026-12-24.
 
 ## Steps
 
-Steps 1 to 6 were done on 2026-12-24.
+Steps 1 to 6 were done on 2026-12-24, and the fix was released as tos 0.4.20 the same day.
 
 1. Tests first, as the measurement: two end-to-end tests in `crates/tos/tests/e2e.rs` that start a session from
    their own copy of the program, replace it, then remove it:
@@ -162,4 +172,5 @@ Steps 1 to 6 were done on 2026-12-24.
    `aarch64-apple-darwin`; `cargo fmt -p tos -p finder-core -- --check`.
 6. Note it in the related plans (the docs pane's two, and `tos update`'s) and under "Upgrading" in
    `docs/cli.md`.
-7. The user's: start the running session again once, to get a server with the fix.
+7. The user's: start the running session again once, to get a server with the fix. `target/release/tos`, the
+   `tos` on the user's `PATH`, has it since the 0.4.20 build.
