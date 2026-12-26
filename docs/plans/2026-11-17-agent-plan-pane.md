@@ -1,15 +1,16 @@
 # Plan: `tos claude`, `tos codex`, …: agent launchers with a hook and a starting prompt, and a docs pane for the `.md` files they write
 
 **Status:** built (2026-11-21); the whole repository's files and the rules on explaining are step 7
-(2026-11-23); one box per part and measuring before answering are step 8 (2026-12-26); trying it with the real
-agents (step 6) is yours · **Date:** 2026-11-17, changed 2026-11-18, 2026-11-19, 2026-11-21, 2026-11-23 and
+(2026-11-23); one box per part and measuring before answering are step 8 (2026-12-26), released in tos 0.4.21;
+trying it with the real agents (step 6) is yours · **Date:** 2026-11-17, changed 2026-11-18, 2026-11-19, 2026-11-21, 2026-11-23 and
 2026-12-26 ·
 **Related:** [the finder's Markdown preview](2026-11-07-markdown-links.md),
 [key clashes with agent CLIs](../findings/2026-11-17-agent-cli-key-clashes.md) · **Findings:**
 [where agents keep a plan, and their hooks](../findings/2026-11-17-agent-plan-sources.md),
 [can tos give an agent a hook without its settings file](../findings/2026-11-19-agent-hooks-without-settings.md),
 [which file each agent reads its hooks from](../findings/2026-11-21-agent-hook-files.md),
-[what each agent CLI accepts for one session](../findings/2026-11-21-agent-launch-flags.md)
+[what each agent CLI accepts for one session](../findings/2026-11-21-agent-launch-flags.md),
+[two end-to-end tests lose a race now and then](../findings/2026-12-26-e2e-test-races.md)
 
 **Changes:**
 - **2026-11-18:** said that the hook belongs to the agent, and that its command is the `tos` CLI.
@@ -69,6 +70,20 @@ agents (step 6) is yours · **Date:** 2026-11-17, changed 2026-11-18, 2026-11-19
   - **A third part, measuring before answering,** is new. What "necessary" means there is Claude's reading,
     taken from this repository's `CLAUDE.md` ("Measure only when necessary"): the answer depends on a fact that
     can be checked and isn't already known.
+- **2026-12-26, released:** the user asked "commit and push already?", then "need to tag and build local
+  realse?". Asked "Want me to bump the version to 0.4.21, commit and push that to `main`, and push the tag
+  `v0.4.21` so GitHub publishes the release?", the user said "yes".
+  - **The change is commit `34390c7`.** Its first CI run failed on Linux, in the end-to-end test
+    `csv_grid_editing`, which this change doesn't touch. The test can read its file before `tos` has saved it
+    ([finding](../findings/2026-12-26-e2e-test-races.md)); the second attempt passed, on Linux and on a Mac.
+  - **The version commit's CI run on `main` failed on Linux too,** in another end-to-end test,
+    `update_does_nothing_when_already_the_newest`, with "Text file busy" (the same finding). The same commit
+    passed in the tag's own CI run, and on `main` at the second attempt.
+  - **Both tests were fixed afterwards,** the same day: [the plan](2026-12-26-e2e-test-races.md).
+  - **tos 0.4.21 is commit `0900b17`, the tag `v0.4.21`.** The GitHub release was published at 20:00 (+08) on
+    the first attempt, with `install.sh` and the tarballs for the three targets. The program in the Linux
+    x86_64 tarball holds both new sentences (`grep -a -c`, after `sha256sum -c`).
+  - **`target/release/tos` was built from it** and reports `tos 0.4.21`.
 
 ## Decision
 
@@ -539,7 +554,7 @@ Built on 2026-11-21, in the order below. Step 0 became part of step 6: the hook 
      (`wc -c`), far below Linux's limit of 128 kilobytes for one command-line argument.
    - On this machine the `tos` on `PATH` is `target/release/tos`. It was rebuilt on 2026-12-26
      (`cargo build --release --offline`) and passes the new text, so the next `tos claude` here gets it; for
-     everyone else, it comes with the next release.
+     everyone else, it came with tos 0.4.21, released the same day.
 
 **Later:**
 - a `/` filter in the docs pane, for repositories with hundreds of Markdown files;

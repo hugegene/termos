@@ -1449,6 +1449,16 @@ fn switch_session_and_watch() {
     assert!(env.ok(&["ls"]).contains(&format!("{other} [1 tabs, 1 attached]")));
 }
 
+/// Copies a program that a test goes on to start. With `cp`, not `fs::copy`: while this process has a file open
+/// for writing, a child process that another test's thread starts holds it open too, until it becomes its own
+/// program, and starting the file in that moment fails with "Text file busy". `cp` has it open in its own
+/// process only, and has ended by the time this returns (docs/findings/2026-12-26-e2e-test-races.md).
+fn copy_program(from: impl AsRef<Path>, to: impl AsRef<Path>) {
+    let (from, to) = (from.as_ref(), to.as_ref());
+    let status = Command::new("cp").arg(from).arg(to).status().unwrap();
+    assert!(status.success(), "cp {} {}", from.display(), to.display());
+}
+
 /// A session whose own copy of `tos` the test can replace. Returns the copy, `<root>/bin/tos`, and `<root>/later`,
 /// an empty folder at the front of the session's PATH: a `tos` put there later is the one found by name.
 fn env_with_its_own_program(session: &str) -> (Env, PathBuf, PathBuf) {
@@ -1456,7 +1466,7 @@ fn env_with_its_own_program(session: &str) -> (Env, PathBuf, PathBuf) {
     let (bin, later) = (env.root.join("bin"), env.root.join("later"));
     fs::create_dir_all(&bin).unwrap();
     fs::create_dir_all(&later).unwrap();
-    fs::copy(TOS, bin.join("tos")).unwrap();
+    copy_program(TOS, bin.join("tos"));
     env.set("PATH", &format!("{}:{}", later.display(), std::env::var("PATH").unwrap_or_default()));
     (env, bin.join("tos"), later)
 }
@@ -1465,7 +1475,7 @@ fn env_with_its_own_program(session: &str) -> (Env, PathBuf, PathBuf) {
 /// file a running `tos` started from is then gone, and Linux gives its path as `<path> (deleted)`.
 fn replace_program(program: &Path) {
     let new = program.with_file_name(".tos.new");
-    fs::copy(TOS, &new).unwrap();
+    copy_program(TOS, &new);
     fs::rename(&new, program).unwrap();
 }
 
@@ -2050,7 +2060,9 @@ fn csv_grid_editing() {
     s.send(b"a0ekiwi\r");
     // Ctrl+s saves: tos hands it to the grid instead of starting scroll mode. Ctrl+e closes.
     s.send(b"\x13");
-    s.wait_for("saved ");
+    // Not `wait_for("saved ")`: the title's "● unsaved ┐" holds that text before anything is saved. The mark
+    // leaves the title when the grid has saved (docs/findings/2026-12-26-e2e-test-races.md).
+    s.wait_until("the grid's saved message", |t| t.contains("saved ") && !t.contains("● unsaved"));
     assert_eq!(fs::read_to_string(files.join("data.csv")).unwrap(), "name,qty\napple,5\nkiwi,\npear,10\n");
     s.send(b"\x05");
     s.wait_until("grid closed", |t| !t.contains("▦ data.csv"));
@@ -2330,7 +2342,7 @@ fn install_like_the_installer(env: &Env) -> PathBuf {
     let data = env.root.join("data/termos");
     let installed = data.join("versions").join(env!("CARGO_PKG_VERSION"));
     fs::create_dir_all(&installed).unwrap();
-    fs::copy(TOS, installed.join("tos")).unwrap();
+    copy_program(TOS, installed.join("tos"));
     let bin = env.root.join("bin");
     fs::create_dir_all(&bin).unwrap();
     std::os::unix::fs::symlink(installed.join("tos"), bin.join("tos")).unwrap();
