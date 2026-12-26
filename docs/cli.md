@@ -178,13 +178,16 @@ or `~` for home).
 `tos claude` starts Claude Code with two additions, for that session only. Nothing is written to Claude's own
 settings, and plain `claude` is unchanged.
 - **A hook** that runs `tos hook --agent claude` after each `Write`, `Edit`, `MultiEdit` or `Bash`.
-- **A few lines at the end of its system prompt,** in two parts:
+- **A few lines at the end of its system prompt,** in three parts:
   - you're inside `tos`, and the `.md` files you write in this folder show beside you;
-  - how to explain, in replies and in the files it writes: draw relationships as plain-text diagrams, walk
+  - how to explain, in replies and in the files it writes: draw relationships as plain-text diagrams with one
+    box for each logically separate part (a second arrow to the same part connects to the same box), walk
     through one concrete example, don't use short forms such as "option B" or coined abbreviations, and keep
-    each reply self-contained.
+    each reply self-contained;
+  - before answering, measure when the answer depends on a fact that can be checked and isn't already known:
+    run the command or read the file instead of guessing.
 
-  If `~/.config/termos/agent-prompt.md` exists, its text replaces both parts; an empty file means none. The
+  If `~/.config/termos/agent-prompt.md` exists, its text replaces all three parts; an empty file means none. The
   default text is `DEFAULT_PROMPT` in `crates/tos/src/agents.rs`, to copy and change.
 
 Each `.md` file the agent then creates or edits **inside its working folder** shows in the tab's **docs pane**, on

@@ -1,8 +1,9 @@
 # Plan: `tos claude`, `tos codex`, …: agent launchers with a hook and a starting prompt, and a docs pane for the `.md` files they write
 
 **Status:** built (2026-11-21); the whole repository's files and the rules on explaining are step 7
-(2026-11-23); trying it with the real agents (step 6) is yours · **Date:** 2026-11-17, changed 2026-11-18,
-2026-11-19, 2026-11-21 and 2026-11-23 ·
+(2026-11-23); one box per part and measuring before answering are step 8 (2026-12-26); trying it with the real
+agents (step 6) is yours · **Date:** 2026-11-17, changed 2026-11-18, 2026-11-19, 2026-11-21, 2026-11-23 and
+2026-12-26 ·
 **Related:** [the finder's Markdown preview](2026-11-07-markdown-links.md),
 [key clashes with agent CLIs](../findings/2026-11-17-agent-cli-key-clashes.md) · **Findings:**
 [where agents keep a plan, and their hooks](../findings/2026-11-17-agent-plan-sources.md),
@@ -59,6 +60,15 @@
 - **2026-12-24:** the server starts the docs viewer from the path it remembered when it started, or from the
   `tos` on `PATH` once no file is there, so a build or `tos update` under a running session no longer stops
   docs panes from opening. See [the plan](2026-12-24-replaced-program-file.md).
+- **2026-12-26:** the user asked: "Help me edit the base prompt text. A box is one logical separation. A second
+  connection to the same logical separation should point at the same box. Always measure if necessary before
+  answering". Two changes to the default starting instructions follow (section 1, "The starting instructions";
+  step 8):
+  - **The rule on diagrams** now says that a box stands for one logically separate part and is drawn once: a
+    second arrow to or from that part connects to the same box.
+  - **A third part, measuring before answering,** is new. What "necessary" means there is Claude's reading,
+    taken from this repository's `CLAUDE.md` ("Measure only when necessary"): the answer depends on a fact that
+    can be checked and isn't already known.
 
 ## Decision
 
@@ -113,18 +123,43 @@ claude --settings ~/.local/state/termos/agents/claude/settings.json \
   `TOS_PANE_ID` and does nothing.
 - **An agent that isn't installed:** `tos grok` with no `grok` on `PATH` stops with `grok isn't on your PATH`.
 - **The starting instructions:**
-  - **The default text** has two parts. The first says that you're inside `tos`, and that the `.md` files you
-    write in this folder appear beside you, so write plans and notes as `.md` files there.
+  - **The default text** has three parts (two until 2026-12-26). The first says that you're inside `tos`, and
+    that the `.md` files you write in this folder appear beside you, so write plans and notes as `.md` files
+    there.
   - **The second part, how to explain** (added 2026-11-23, the user's wording turned into four rules), applies to
     replies and to the files the agent writes:
-    1. draw relationships as plain-text (ASCII) diagrams in fenced code blocks: boxes for the parts, numbered
-       and labelled arrows for each step of a flow;
+    1. draw relationships as plain-text (ASCII) diagrams in fenced code blocks: one box for each logically
+       separate part, numbered and labelled arrows for each step of a flow. Each part is drawn once: a second
+       arrow to or from a part that already has a box connects to that box (added 2026-12-26; the example
+       below);
     2. explain by walking through one concrete example step by step;
     3. no short forms: no abbreviations or coined names, and no bare references such as "option B" or "the fix
        above"; name things in full;
     4. keep each reply self-contained, so that it reads on its own without the earlier conversation.
+  - **The third part, measuring before answering** (added 2026-12-26): before answering, always measure when
+    it's necessary, which is when the answer depends on a fact that the agent can check and doesn't already
+    know, such as a timing, a size, a version, how a tool behaves or what the current code does. It runs the
+    command or reads the file instead of answering from memory or guessing.
+  - **One box per part, by example.** A browser asks a web server for a list of users, and the server asks a
+    database. The web server takes part in four steps, and it's still one box:
+
+    ```
+    What the rule stops: the web server drawn twice, so it reads as two servers
+
+    ┌─────────┐ (1) GET /users ┌────────────┐ (2) SELECT ┌──────────┐ (3) rows ┌────────────┐
+    │ browser │───────────────▶│ web server │───────────▶│ database │─────────▶│ web server │
+    └─────────┘                └────────────┘            └──────────┘          └────────────┘
+
+    What the rule asks for: one box, and every arrow of the web server connects to it
+
+    ┌─────────┐ (1) GET /users  ┌────────────┐ (2) SELECT ┌──────────┐
+    │         │────────────────▶│            │───────────▶│          │
+    │ browser │                 │ web server │            │ database │
+    │         │◀────────────────│            │◀───────────│          │
+    └─────────┘ (4) 200, JSON   └────────────┘ (3) rows   └──────────┘
+    ```
   - **Your own text:** if `~/.config/termos/agent-prompt.md` exists (beside `config.kdl`), its text is used
-    instead of both parts. An empty file means no starting instructions.
+    instead of all three parts. An empty file means no starting instructions.
   - **It goes on the command line as text,** for example `--append-system-prompt "…"`, so there's no file for it.
   - **Which agents get it:** `tos claude`, `tos codex` and `tos grok`. `tos agy`, `tos agent` (Cursor) and
     `tos gemini` have no flag that adds to the system prompt
@@ -494,6 +529,17 @@ Built on 2026-11-21, in the order below. Step 0 became part of step 6: the hook 
    - Tests: unit tests for the order, the move to the top, `x` staying dropped, the layout with many files and
      the listing (a git repository and a plain folder); an e2e test that `Ctrl+t d` in a repository's subfolder
      lists its files and leaves out ignored ones. Docs: `docs/cli.md`, the README line.
+
+8. **2026-12-26: one box per part, and measuring before answering.**
+   - `agents.rs`: `DEFAULT_PROMPT` gets the longer rule on diagrams and the third part.
+   - Tests: the e2e test of `tos claude` with a stand-in `claude` also checks that both arrive.
+   - Docs: `docs/cli.md`, "Agents and the docs pane".
+   - No decision here needed a measurement: it's a change of wording. Checked afterwards, with a stand-in
+     `claude` that saves its fourth argument: the text arrives whole, and grows from 1,145 to 1,611 bytes
+     (`wc -c`), far below Linux's limit of 128 kilobytes for one command-line argument.
+   - On this machine the `tos` on `PATH` is `target/release/tos`. It was rebuilt on 2026-12-26
+     (`cargo build --release --offline`) and passes the new text, so the next `tos claude` here gets it; for
+     everyone else, it comes with the next release.
 
 **Later:**
 - a `/` filter in the docs pane, for repositories with hundreds of Markdown files;

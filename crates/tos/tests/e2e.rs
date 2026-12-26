@@ -2684,6 +2684,8 @@ fn agent_launchers_add_their_hook() {
     assert_eq!(args[2], "--append-system-prompt");
     assert!(args[3].starts_with("You are running inside tos"), "{args:?}");
     assert!(args[3].contains("walking through one concrete example"), "the rules on explaining: {args:?}");
+    assert!(args[3].contains("connect it to that box"), "one box per part: {args:?}");
+    assert!(args[3].contains("always measure when it's necessary"), "measuring before answering: {args:?}");
     assert_eq!(args[4..], ["--resume", "--help"], "every argument goes to the agent, --help too");
     let hooks: serde_json::Value = serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
     let command = hooks["hooks"]["PostToolUse"][0]["hooks"][0]["command"].as_str().unwrap();
