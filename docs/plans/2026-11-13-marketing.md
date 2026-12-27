@@ -1,7 +1,8 @@
 # Plan: get termos found and used
 
 **Status:** started: the words are done, launching hasn't started · **Date:** 2026-11-13 · **Changed:**
-2026-12-14, the focus is now Claude Code's companion ([below](#changed-2026-12-14-lead-with-claude-codes-companion)) · **Asked by:** the
+2026-12-14, the focus is now Claude Code's companion ([below](#changed-2026-12-14-lead-with-claude-codes-companion));
+2026-12-21, which awesome lists ([below](#changed-2026-12-21-which-awesome-lists-and-who-submits)) · **Asked by:** the
 user ("put all the marketing ideas in a plan") · **Finding:**
 [where termos shows up in GitHub search](../findings/2026-11-13-search-baseline.md) · **Builds on:**
 [the README plan](2026-11-13-readme-marketing.md), [the demo animation](2026-11-13-finder-demo-gif.md)
@@ -71,6 +72,40 @@ So the launch leads with what `tos` does beside an agent, not with "drop all des
   apps". The three search phrases ("terminal OS", "terminal workspace", "terminal file finder") came from that
   framing.
 
+## Changed 2026-12-21: which awesome lists, and who submits
+
+**The user asked:** "can you make the PR to someone else list". None of the four planned lists can take a pull
+request from Claude today ([finding](../findings/2026-12-21-awesome-list-rules.md)):
+
+| List | Can Claude make the pull request? | Why | When |
+|---|---|---|---|
+| awesome-claude-code (hesreallyhim) | No: the user fills its web form | "Do not open a PR"; submissions must be "created by human beings", not through `gh`; one resource at a time | Now: termos qualifies (older than 14 days, active) |
+| awesome-tuis | No | Repos must be at least 6 months old | From 2027-05-10 |
+| awesome-rust | No | Needs more than 50 stars or 2,000 crates.io downloads; termos has 1 star | After the launch, if the stars come |
+| awesome-cli-apps | No | Archived | Never |
+| **awesome-terminals (cdleon)**, new | **Yes**, with the user's go-ahead | No rules; its "Tools → Rust" section has zellij, broot and joshuto | Now, but it merges in batches (last 2026-10-18), so it may wait weeks |
+
+**The pull request to cdleon/awesome-terminals** (as `hugegene`, from a fork), titled "Add termos to Rust tools",
+adds one line to `README.md` under "Tools → Rust", between `starship` and `tldr`:
+
+```markdown
+ - [termos](https://github.com/hugegene/termos) - A terminal workspace with sessions, tabs and splits, a file finder that previews PDFs, images, video and Office files, and a docs pane beside Claude Code. [https://termos.ji-eeo.com/](https://termos.ji-eeo.com/)
+```
+
+**The awesome-claude-code form, for the user**
+([open the form](https://github.com/hesreallyhim/awesome-claude-code/issues/new?template=recommend-resource.yml)):
+
+| Field | Draft |
+|---|---|
+| Display Name | termos |
+| Category | Alternative Clients (it already lists Agent Workbench, which runs Claude Code in a pseudo-terminal and adds tabs) |
+| Link | https://github.com/hugegene/termos |
+| Author Name | hugegene |
+| Author Link | https://github.com/hugegene |
+| Description | A terminal workspace written in Rust, with sessions, tabs and splits that keep running after the window closes, and a file finder that previews PDFs, images, video and Office files. Started as `tos claude`, Claude Code runs in a tab whose docs pane shows each Markdown file it writes, such as a plan. |
+
+**Not worth it:** jqueryscript/awesome-claude-code has 500 open pull requests and has never merged one.
+
 ## Example: a launch week
 
 1. **Monday:**
@@ -84,7 +119,8 @@ So the launch leads with what `tos` does beside an agent, not with "drop all des
 4. **Thursday:** r/commandline, with the same GIF.
 5. **Friday:**
    - r/rust, from the angle of how it's built (a fork of `alacritty_terminal`, a client and a server).
-   - The user sends a pull request to awesome-claude-code, awesome-tuis and awesome-cli-apps.
+   - The user fills awesome-claude-code's web form for termos. (Until 2026-12-21: pull requests to awesome-claude-code,
+     awesome-tuis and awesome-cli-apps; [why it changed](#changed-2026-12-21-which-awesome-lists-and-who-submits).)
    - Claude re-runs the search baseline and writes a new finding: where termos now ranks for the three phrases.
 
 The times are an **estimate**, from common advice on posting to HN: weekday mornings in the US get the most
@@ -113,7 +149,7 @@ readers.
 | **Reddit** | Bursts from the right readers | r/commandline (the GIF); r/rust (how it's built); r/ClaudeAI or similar (the AI-agent angle, with prbot). One a day; read each subreddit's rules on self-promotion first |
 | **lobste.rs** | A smaller, technical audience | Needs an invitation. Tags `show`, `rust`, `cli` |
 | **X, Bluesky, Mastodon, LinkedIn** | Reach through your own network | The short GIF (33 s), uploaded as video, with one line and the link |
-| **Awesome lists** (pull requests) | Lasting links that people browse for years | awesome-tuis (Multiplexers or File Managers), awesome-cli-apps (Files and Directories), awesome-rust (Applications; check its `CONTRIBUTING.md`, which may ask for a minimum of stars or downloads), awesome-claude-code (prbot fits best). One line each, in the list's own style |
+| **Awesome lists** (pull requests) | Lasting links that people browse for years | awesome-tuis (Multiplexers or File Managers), awesome-cli-apps (Files and Directories), awesome-rust (Applications; check its `CONTRIBUTING.md`, which may ask for a minimum of stars or downloads), awesome-claude-code (prbot fits best). One line each, in the list's own style. *2026-12-21:* only awesome-claude-code (by its web form) and awesome-terminals take termos now; awesome-tuis from 2027-05-10, awesome-rust after 50 stars, awesome-cli-apps is archived ([above](#changed-2026-12-21-which-awesome-lists-and-who-submits)) |
 | **terminal.guide** | A directory of terminal tools that people search | Submit termos as a terminal workspace |
 | **Pin the repo on your GitHub profile** | Visitors to your profile see it first | With prbot beside it |
 | **An AUR package** | Arch users install from the AUR, and it gives a listing page | Needs an AUR account; Claude can write the `PKGBUILD` |
@@ -152,8 +188,19 @@ readers.
 3. *(user)* Show HN, then one Reddit post a day, as in the example.
 4. *(Claude)* After two days, re-run the search baseline; a new finding.
 5. *(user)* Awesome-list pull requests and terminal.guide; pin the repo.
+   *2026-12-21:* *(Claude, with the user's go-ahead)* the pull request to cdleon/awesome-terminals. *(user)* the
+   awesome-claude-code web form, with the drafts [above](#changed-2026-12-21-which-awesome-lists-and-who-submits).
+   Later: awesome-tuis from 2027-05-10, awesome-rust after 50 stars.
 6. *(Claude, with the user's go-ahead)* The Homebrew tap; then the Pages site, and *(user)* Search Console.
    *2026-11-13:* the Pages site is live at https://hugegene.github.io/termos/, and it's the repo's homepage
    ([plan](2026-11-13-github-pages.md)). Search Console is still to do (user).
    *2026-12-21:* the site moved to its own domain, https://termos.ji-eeo.com/, and the old address redirects there.
 7. *(Claude)* A month on, re-run the search baseline again; a new finding. Then decide on the AUR and crates.io.
+8. *2026-12-21, added at the user's request:* a marketing video for Facebook Reels and YouTube Shorts, for the
+   Jieeo Page and channel ([plan](2026-12-21-reel-and-short.md)). *(Claude)* The video is made:
+   `dist/termos-reel.mp4`, with a voice-over; since 2026-12-22 it is 41.1 s, shows HTML in the finder too, and
+   says that Codex and Antigravity work the same way and that OpenCode runs in a tab. **Posted 2026-12-22,** on
+   the user's "ok post":
+   - Facebook Reel, on the Jieeo Page: https://www.facebook.com/reel/1869209627745881
+   - YouTube Short, on the Jieeo channel: https://www.youtube.com/shorts/RdSkcB_llbs
+     (the same video as https://www.youtube.com/watch?v=RdSkcB_llbs)

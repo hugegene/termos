@@ -89,6 +89,12 @@ This applies to answers in chat and to everything in `docs/`.
     Re-run it after changing what the finder shows or its keys, with the user's media:
     `python3 scripts/demo/record.py --video ~/ghibli-video/output/full_v5_depth8/babyplayful_ghibli.mp4
     --image ~/ghibli-video/output/t2v/flying_baby.mp4`.
+    `reel.py` makes the marketing video for Facebook Reels and YouTube Shorts, `dist/termos-reel.mp4` (not in
+    git): the same recording set-up in a larger terminal, filmed pane by pane, with a Kokoro voice-over, and
+    `reel.html` for its captions and its cards (the other agents' commands, and the end card). Run it with the
+    same `--video` and `--image`; `--take DIR` keeps the recording (now in `dist/termos-reel-take/`), so the words
+    and camera can change without recording again. Plan:
+    [docs/plans/2026-12-21-reel-and-short.md](docs/plans/2026-12-21-reel-and-short.md).
 - **Build and test:** `cargo build`, `cargo test --workspace`,
   `cargo clippy --no-deps -p tos -p finder-core --all-targets -- -D warnings`, `cargo deny check licenses`.
   - Format with `cargo fmt -p tos -p finder-core`, never `cargo fmt --all`: that rewraps the
