@@ -70,9 +70,7 @@ CAPTION_H2 = 84  # and where a caption of the animation needs two
 CAPTION_MARGIN = 14  # left and right of a caption
 CAPTION_SIZES = (22, 20)  # pixels: the words, and the keys in their boxes
 KEY_PAD, KEY_GAP = 18, 5  # a key's box is this much wider than its text, and this far from what follows
-# What reel.py asks Claude for (it has a tour of its own, and waits for plan.md).
-CLAUDE_PROMPT = "Write a short plan in plan.md for taking the bakery's orders online: a title and 5 numbered steps"
-# What this script asks for: the plan in a folder, which the finder then walks into.
+# What Claude is asked for, here and in reel.py: the plan in a folder, which the finder then walks into.
 PLAN = "plans/online-orders.md"
 PLAN_PROMPT = f"Write a short plan in {PLAN} for taking the bakery's orders online: a title and 5 numbered steps"
 # The plan --no-claude writes, to try the finder's part without Claude Code.
@@ -125,8 +123,10 @@ class Demo:
         self.snaps = []  # (time, weight): frames the GIF's palette is made from
         self.short = []  # (start, end, factor): the stretches the short animation is cut from, in order
         self.factors = {"full": 1, "short": 1}  # how much Claude's work is sped up in each, for its caption
-        self.marks = {}  # name: time, for reel.py, which cuts its scenes between them
+        self.marks = {}  # name: time, for reel.py and chief_reel.py, which cut their scenes between them
+        self.layouts = {}  # name: where the panes were then (look), which those scripts point their camera at
         self.private_at = []  # times a screen read here showed your login name or full name (PRIVATE)
+        self.looks = []  # (just before, just after, whether it showed that name): every screen read here
         self.hidden = []  # (start, end): stretches of Claude's work that this script's animations leave out for it
         self.rec = None  # the ffmpeg that records the display, until stop()
         self.length = None  # seconds recorded, once stopped
@@ -134,6 +134,12 @@ class Demo:
     def mark(self, name):
         """Names this moment of the recording."""
         self.marks[name] = self.now()
+
+    def look(self, name):
+        """Notes under `name` where each pane is now, in cells: what `tos list-panes -j` says."""
+        out = subprocess.run([str(self.tos), "list-panes", "-j"], env=self.env, capture_output=True, text=True,
+                             check=True)
+        self.layouts[name] = json.loads(out.stdout)
 
     def stop(self):
         """Ends the recording. Calling it again does nothing."""
@@ -185,8 +191,10 @@ class Demo:
 
     def screen(self):
         """The focused pane's text."""
+        before = self.now()
         text = subprocess.run([str(self.tos), "dump-screen"], env=self.env, capture_output=True, text=True).stdout
-        if shows_private(text):
+        self.looks.append((before, self.now(), shows_private(text)))
+        if self.looks[-1][2]:
             self.private_at.append(self.now())
         return text
 
@@ -356,13 +364,14 @@ def word_to_find(screen, most=3):
     return "plan", 2
 
 
-def lines_to_first_step(screen):
+def lines_to_first_step(screen, name):
     """For reel.py, whose tour copies from the docs pane. How many `j`s take a selection from the plan's first
     line to the end of its first numbered step, in the docs pane's text: the title line (which names the file
-    while following, as in `/plan.md · 1 of 2 · following · Esc lists`), plan.md's header line, then the file,
-    rendered. 2 if there's no numbered step on screen."""
+    while following, as in `/plans/online-orders.md · 1 of 2 · following · Esc lists`, cut off where the pane
+    ends), the header line of the file `name`, then the file, rendered. 2 if there's no numbered step on
+    screen."""
     rows = screen.splitlines()
-    top = next((i + 1 for i, r in enumerate(rows) if "plan.md" in r and "following" not in r
+    top = next((i + 1 for i, r in enumerate(rows) if i > 0 and name in r and "following" not in r
                 and not r.lstrip().startswith("/")), None)
     if top is None:
         return 2
@@ -670,6 +679,23 @@ def without(cuts, hidden):
                 a = max(a, h1)
         if b - a > 0.05:
             out.append((a, b, factor))
+    return out
+
+
+def private_stretches(looks, length):
+    """For reel.py and chief_reel.py, which leave these out of their videos: the stretches of the recording when
+    your login name or full name was on the screen, as far as `looks` (Demo.looks) can tell. Each runs from the
+    last look that was clean to the next one that is, or to the end of the recording (`length` seconds)."""
+    out, clean_at, dirty_from = [], 0.0, None
+    for before, after, dirty in looks:
+        if dirty:
+            dirty_from = clean_at if dirty_from is None else dirty_from
+        else:
+            if dirty_from is not None:
+                out.append((max(dirty_from - 0.2, 0.0), after + 0.2))
+            dirty_from, clean_at = None, before
+    if dirty_from is not None:
+        out.append((max(dirty_from - 0.2, 0.0), length))
     return out
 
 

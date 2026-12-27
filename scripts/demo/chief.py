@@ -38,6 +38,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -455,6 +456,45 @@ def tour(d, issues, stand_in):
         print(f"--- {done.name}, in done/\n{done.read_text()}")
 
 
+@contextmanager
+def recorded(tos, stand_in, tour=tour, **how):
+    """Records a tour, with the stand-in GitHub running, and gives the Demo once the recording has stopped: make
+    what you need from demo.raw before leaving the `with`. `tour` is this script's, or chief_reel.py's own, called
+    the same way. `how` goes to record.recording (the terminal's size, `keep`)."""
+    server = ThreadingHTTPServer(("127.0.0.1", 0), GitHub)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    github = f"http://127.0.0.1:{server.server_address[1]}"
+    homes = []
+
+    def prepare(home, env):
+        homes.append(home)
+        return make_world(home, env, github, stand_in)
+
+    try:
+        with record.recording(tos, use_claude=not stand_in, prepare=prepare, **how) as demo:
+            try:
+                tour(demo, homes[0] / "tos-issues", stand_in)
+            except Exception:
+                print("--- the screen when it failed\n" + demo.screen(), file=sys.stderr)
+                log = Path(demo.env["TOS_STATE_DIR"]) / "chief/chief.log"
+                if log.exists():
+                    print("--- the poller's log\n" + log.read_text(), file=sys.stderr)
+                raise
+            finally:
+                demo.stop()
+            yield demo
+    finally:
+        server.shutdown()
+
+
+def needs(stand_in):
+    """Stops if a program the recording needs is missing."""
+    for prog in ["Xvfb", "xdotool", "ffmpeg", "soffice", "ghostty", "dbus-run-session", "git", "python3"] + (
+            [] if stand_in else ["claude"]):
+        if not shutil.which(prog):
+            sys.exit(f"{prog} is needed")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--tos", default=str(REPO / "target/release/tos"))
@@ -470,31 +510,9 @@ def main():
     tos = Path(args.tos).resolve()
     if not tos.is_file():
         sys.exit(f"{tos} not found; run cargo build --release first")
-    for prog in ["Xvfb", "xdotool", "ffmpeg", "soffice", "ghostty", "dbus-run-session", "git", "python3"] + (
-            [] if args.stand_in else ["claude"]):
-        if not shutil.which(prog):
-            sys.exit(f"{prog} is needed")
+    needs(args.stand_in)
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), GitHub)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    github = f"http://127.0.0.1:{server.server_address[1]}"
-    homes = []
-
-    def prepare(home, env):
-        homes.append(home)
-        return make_world(home, env, github, args.stand_in)
-
-    with record.recording(tos, use_claude=not args.stand_in, keep=args.keep, prepare=prepare) as demo:
-        try:
-            tour(demo, homes[0] / "tos-issues", args.stand_in)
-        except Exception:
-            print("--- the screen when it failed\n" + demo.screen(), file=sys.stderr)
-            log = Path(demo.env["TOS_STATE_DIR"]) / "chief/chief.log"
-            if log.exists():
-                print("--- the poller's log\n" + log.read_text(), file=sys.stderr)
-            raise
-        finally:
-            demo.stop()
+    with recorded(tos, args.stand_in, keep=args.keep) as demo:
         length, size = demo.length, demo.size
         for out in outs:
             out.parent.mkdir(parents=True, exist_ok=True)
@@ -506,7 +524,6 @@ def main():
         for a, b, f in demo.fast:
             print(f"  sped up {f}x: {a:.1f}-{b:.1f} s")
         record.warn_if_private(demo)
-    server.shutdown()
 
 
 if __name__ == "__main__":

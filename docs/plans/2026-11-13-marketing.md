@@ -204,3 +204,17 @@ readers.
    - Facebook Reel, on the Jieeo Page: https://www.facebook.com/reel/1869209627745881
    - YouTube Short, on the Jieeo channel: https://www.youtube.com/shorts/RdSkcB_llbs
      (the same video as https://www.youtube.com/watch?v=RdSkcB_llbs)
+
+   *2026-12-27, at the user's request:* two videos now, one message each
+   ([why two](2026-12-21-reel-and-short.md#changed-2026-12-27-more-of-the-finders-navigation-and-a-second-video-for-tos-chief)).
+   *(Claude)* Both are made, and **posted 2026-12-27** on the user's "post both videos to facebook and youtube
+   with attractive marketing captions", on the Jieeo Page and channel
+   ([how](2026-12-21-reel-and-short.md#posted-2026-12-27)):
+   - The first video: https://www.facebook.com/reel/2323571561892045 and https://www.youtube.com/shorts/ywo8SPe5G3o
+   - The `tos chief` video: https://www.facebook.com/reel/2209258729959623 and https://www.youtube.com/shorts/DG4FdkNvbkk
+
+   The two videos:
+   - `dist/termos-reel.mp4`, the third version of the video above: the same story, with three scenes on how
+     you move around in the finder instead of one.
+   - `dist/termos-chief-reel.mp4`, new: `tos chief` hands your pull requests and your tasks to Claude Code
+     ([plan](2026-12-27-chief-reel.md)).

@@ -98,6 +98,11 @@ This applies to answers in chat and to everything in `docs/`.
     same `--video` and `--image`; `--take DIR` keeps the recording (now in `dist/termos-reel-take/`), so the words
     and camera can change without recording again. Plan:
     [docs/plans/2026-12-21-reel-and-short.md](docs/plans/2026-12-21-reel-and-short.md).
+    `chief_reel.py` makes the second marketing video, `dist/termos-chief-reel.mp4` (not in git), about
+    `tos chief`: a tour of its own in `chief.py`'s made-up world, issues first and then a pull request, filmed
+    with `reel.py`'s camera and voice. `--take DIR` keeps the recording (now in `dist/termos-chief-reel-take/`),
+    and `--stand-in` replaces Claude Code, as in `chief.py`. Plan:
+    [docs/plans/2026-12-27-chief-reel.md](docs/plans/2026-12-27-chief-reel.md).
 - **Build and test:** `cargo build`, `cargo test --workspace`,
   `cargo clippy --no-deps -p tos -p finder-core --all-targets -- -D warnings`, `cargo deny check licenses`.
   - Format with `cargo fmt -p tos -p finder-core`, never `cargo fmt --all`: that rewraps the

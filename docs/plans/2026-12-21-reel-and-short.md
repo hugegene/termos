@@ -1,20 +1,33 @@
 # Plan: a marketing video for Facebook Reels and YouTube Shorts
 
-**Status:** **posted 2026-12-22** ([the links](#posted-2026-12-22)): the second version
-(`dist/termos-reel.mp4`, 41.1 s), with the user's two additions of 2026-12-22
-([below](#changed-2026-12-22-html-in-the-finder-scene-and-the-other-agents)) · **Date:** 2026-12-21 · **Changed:** 2026-12-21, the user's decisions
+**Status:** the second version (41.1 s, now `dist/termos-reel-v2.mp4`) was **posted 2026-12-22**
+([the links](#posted-2026-12-22)). A **third version** (`dist/termos-reel.mp4`, 53.9 s), with more of the
+finder's navigation, and a **second video** about `tos chief` (`dist/termos-chief-reel.mp4`) were made on
+2026-12-27 and **posted the same day** ([the links](#posted-2026-12-27))
+([below](#changed-2026-12-27-more-of-the-finders-navigation-and-a-second-video-for-tos-chief)) ·
+**Date:** 2026-12-21 · **Changed:** 2026-12-21, the user's decisions
 ([below](#changed-2026-12-21-the-users-decisions)), then what building it changed
-([below](#changed-2026-12-21-what-building-it-changed)); 2026-12-22, HTML and the other agents · **Asked by:**
+([below](#changed-2026-12-21-what-building-it-changed)); 2026-12-22, HTML and the other agents; 2026-12-27, the
+finder's navigation and the second video · **Asked by:**
 the user ("help me make a video for facbook reel and youtube short") · **Findings:**
 [recording and filming the video](../findings/2026-12-21-reel-recording.md),
-[HTML and the other agents](../findings/2026-12-22-reel-html-and-agents.md) · **Builds on:**
-[the demo animation](2026-11-13-finder-demo-gif.md), [get termos found and used](2026-11-13-marketing.md)
+[HTML and the other agents](../findings/2026-12-22-reel-html-and-agents.md),
+[the finder's navigation and the `tos chief` video](../findings/2026-12-27-reel-navigation-and-chief-video.md) ·
+**Builds on:** [the demo animation](2026-11-13-finder-demo-gif.md), [get termos found and used](2026-11-13-marketing.md)
 
 ## Decision
 
 **One marketing video of 41.1 seconds, 1080×1920 pixels, with a synthetic voice-over, posted to the Jieeo
 Facebook Page and the Jieeo YouTube channel.** (The first version, without HTML and the other agents, was 33.5
 seconds; it's kept as `dist/termos-reel-v1.mp4`.)
+
+**Since 2026-12-27 there are two videos,** each with one message
+([why two](#changed-2026-12-27-more-of-the-finders-navigation-and-a-second-video-for-tos-chief)):
+
+| Video | Its message | Length | Posted |
+|---|---|---|---|
+| `dist/termos-reel.mp4`, the third version of this one | Claude Code in `tos`, with the docs pane beside it and the finder, and how you move around in the finder | 53.9 s | no; the version posted on 2026-12-22 is kept as `dist/termos-reel-v2.mp4` |
+| `dist/termos-chief-reel.mp4` ([its plan](2026-12-27-chief-reel.md)) | `tos chief` hands your pull requests and your tasks to Claude Code, each in a tab of its own | 47.1 s | no |
 
 - **Message:** using Claude Code in `tos`, with the docs pane beside it and the file finder. Near the end, one
   scene says that Codex and Antigravity work the same way and that OpenCode, or any other agent, runs in a tab.
@@ -27,6 +40,32 @@ seconds; it's kept as `dist/termos-reel-v1.mp4`.)
   `https://github.com/hugegene/termos`. The end card shows both too.
 - **Posting:** with the `facebook:post` and `youtube:post` skills, after the user has watched the video.
 
+## Posted 2026-12-27
+
+The user's words: "post both videos to facebook and youtube with attractive marketing captions". Both videos
+went to the Jieeo Facebook Page (`--page jieeo`) and the Jieeo YouTube channel (`--channel jieeo`), with the
+skills `facebook:post` and `youtube:post`, a dry run first.
+
+| Video | Title on both | Facebook Reel | YouTube Short |
+|---|---|---|---|
+| `dist/termos-reel.mp4`, 53.9 s: Claude Code, the docs pane, the finder | "Claude Code writes a plan. termos opens it right beside it." | https://www.facebook.com/reel/2323571561892045 | https://www.youtube.com/shorts/ywo8SPe5G3o (also https://www.youtube.com/watch?v=ywo8SPe5G3o) |
+| `dist/termos-chief-reel.mp4`, 47.1 s: `tos chief` | "Hand Claude Code your tasks and pull requests: tos chief" | https://www.facebook.com/reel/2209258729959623 | https://www.youtube.com/shorts/DG4FdkNvbkk (also https://www.youtube.com/watch?v=DG4FdkNvbkk) |
+
+- All four are public. YouTube took both as Shorts, in the category Science & Technology (28).
+- **The words** were written again for these posts, to open with what the viewer gains. They are in `dist/`
+  beside each video: `termos-reel_caption.txt` and `termos-chief-reel_caption.txt` for Facebook,
+  `termos-reel_youtube.txt` and `termos-chief-reel_youtube.txt` for YouTube. Facebook's first lines are
+  "Stop switching windows to read what Claude Code just wrote. In termos, its plan opens right beside it, in
+  your terminal." and "A list of tasks and pull requests waiting for you? tos chief hands each one to Claude
+  Code, in a tab of its own." Each has the site's and the repository's addresses in its next lines, what the
+  video shows as a short list, and six hashtags on Facebook, five on YouTube.
+- YouTube's tags: "claude code, codex, antigravity, opencode, terminal, tmux, file manager, open source, rust"
+  for the first video; "claude code, ai agents, code review, pull requests, github, terminal, open source" for
+  the second.
+- YouTube's "synthetic media" declaration was left off, as on 2026-12-22 and for the same reason.
+- The version posted on 2026-12-22 is still up: these are new posts, not replacements.
+- **Not checked:** how the posts look on Facebook and YouTube, and the sound. Claude can't hear the videos.
+
 ## Posted 2026-12-22
 
 The user was sent the second version, asked for the two captions, and then said "ok post".
@@ -36,8 +75,9 @@ The user was sent the second version, asked for the two captions, and then said 
 | Facebook Reel, on the Jieeo Page | https://www.facebook.com/reel/1869209627745881 |
 | YouTube Short, on the Jieeo channel | https://www.youtube.com/shorts/RdSkcB_llbs (also https://www.youtube.com/watch?v=RdSkcB_llbs) |
 
-Both are public. The title on both is "termos: a terminal workspace for Claude Code"; the words are
-`dist/termos-reel_caption.txt` and `dist/termos-reel_youtube.txt` as described [below](#example-the-video-scene-by-scene).
+Both are public. The title on both is "termos: a terminal workspace for Claude Code"; the words, as described
+[below](#example-the-video-scene-by-scene), are now kept as `dist/termos-reel-v2_caption.txt` and
+`dist/termos-reel-v2_youtube.txt`.
 YouTube's "synthetic media" declaration was left off: the video is a screen recording with a generic synthetic
 voice, not something a viewer could take for a real person or event.
 
@@ -105,6 +145,103 @@ folder, which was emptied. The new take is kept in `dist/termos-reel-take/` (42 
 to the words or the camera don't need another recording. It is the second of two takes: in the first, Claude
 Code's own screen showed "1 failed" in red for a moment
 ([finding](../findings/2026-12-22-reel-html-and-agents.md)).
+
+## Changed 2026-12-27: more of the finder's navigation, and a second video for `tos chief`
+
+The user's words: "can you update termos-reel.mp4 to show more of the navgation function of tos finder. Add in
+or create another video to demostrate the ability of tos-chief. Suggest 1 or 2 video based on marketing
+strategy."
+
+### One video or two: two
+
+```
+ one video (not chosen)                     two videos (chosen)
+┌───────────────────────────────────┐     ┌───────────────────────────────┐  ┌───────────────────────────────┐
+│ Claude Code + the docs pane +     │     │ dist/termos-reel.mp4          │  │ dist/termos-chief-reel.mp4    │
+│ the finder + tos chief            │     │ Claude Code, the docs pane    │  │ tos chief: Claude tabs for    │
+│ about 93 seconds, two messages    │     │ and the finder: 53.9 s        │  │ pull requests and issues:     │
+└───────────────────────────────────┘     │ "a companion for Claude Code" │  │ 47.1 s                        │
+                                          └───────────────────────────────┘  └───────────────────────────────┘
+```
+
+| Reason | Where it comes from |
+|---|---|
+| **One message for each video.** The marketing leads with "a companion for Claude Code with a finder and a docs pane". `tos chief` answers another need, handing work to Claude without starting each session, and the README has treated it as a feature of its own since 2026-12-27 | [The marketing plan](2026-11-13-marketing.md#changed-2026-12-14-lead-with-claude-codes-companion), [the `tos chief` demo's plan](2026-12-27-chief-demo-gif.md) |
+| **Length.** With the finder's longer part this video is 53.9 s. The `tos chief` scenes, without their end card, are 39.1 s: one video would run about 93 s. Two stay under a minute each | Measured: [finding](../findings/2026-12-27-reel-navigation-and-chief-video.md). That short videos keep their viewers better under a minute is an **estimate** from general knowledge |
+| **Two posts, two ways to be found.** Each video gets its own title, first sentence and hashtags: this one for people looking for a terminal for Claude Code, the other for people who want Claude to review pull requests and work through a list of tasks | An **estimate**: neither site's search was measured |
+| **Two places to show them.** The README and the site each show two demos, the companion's and `tos chief`'s. One video for each replaces them one for one | `README.md:17` and `:79`, `site/index.html` |
+
+### What changes in this video
+
+| Before (the posted version) | Now |
+|---|---|
+| Claude writes `plan.md` in the sample folder | Claude writes `plans/online-orders.md`, as in the README's demos: the finder then has a folder to step into, and what is in it is the plan the viewer just saw |
+| One finder scene of 10.7 s: `/plan` finds the plan, then five kinds of preview go by | Three finder scenes, 23.5 s together: into a folder and out; down the files with each one previewed; a filter by name, a word found in a preview and a PDF's pages turned |
+| The voice lists kinds of file: "Markdown, HTML, PDF pages, pictures, even video" | The voice says what you press and what happens. The kinds of file are named as the selection passes them |
+| The camera goes into the preview for most of the scene | The camera shows the whole finder while the selection moves, so the list and the preview are seen together, and goes into the preview for the picture, the found word and the PDF's pages |
+| A stretch of Claude's work that shows your login name stays in | Such stretches are left out of every shot, as in the README's demos (see "The login name" below) |
+
+**What the finder's keys do,** read from `crates/tos/src/server/finder/mod.rs` before writing the scenes:
+
+| Where | Key | What it does | Line |
+|---|---|---|---|
+| The list | `↓` `↑` (or `j` `k`) | moves the selection; the preview follows | `:1335` |
+| The list | `→` (or `l`, `Enter`) | goes into a folder; on a file, moves to the preview | `:1345` |
+| The list | `←` (or `h`, `Backspace`) | goes up to the folder above | `:1353` |
+| The list | `/` | filters by name as you type; `Enter` keeps the filter, `Esc` clears it | `:1362`, `:1267` |
+| The preview | `/` | finds a word as you type, highlighting each match; `n` and `N` go to the next and previous | `:1298`, `:1325` |
+| The preview of a PDF | `t` | shows the pages as images; `]` and `[` turn them | `:1292`, `:737` |
+
+**The three finder scenes** (the scenes before and after them keep their words; the whole video is in the
+table under "Example" as it was posted, and in `story()` in `scripts/demo/reel.py` as it is now):
+
+| Scene | Starts | The voice says | What shows | Caption |
+|---|---|---|---|---|
+| 5 | 17.5 s | "Open the built-in finder with one command. Step into a folder, there's the plan, and step back out." | A new tab's shell: `tos finder` typed, as large as `tos claude` in scene 2, and held for a second. `Return`: the finder, on `plans/`, the folder Claude made, and the camera moves out to the whole terminal. `→` as the voice says "step into": the list shows `online-orders.md` and the preview the plan, rendered. `←` as it says "step back out" | "`tos finder`: `→` into a folder, `←` back out" |
+| 6 | 24.1 s | "Arrow down: a web page, a video, a Word file, a spreadsheet, a PDF, a picture. Each one previewed as you pass." | `↓` eight times, each kind selected as the voice names it: `index.html` as text, the video's frame, `notes.docx`, `overheads.xlsx` as a table, `README.md` (passed quickly), `report.pdf`'s text, `sales.csv` (passed quickly), the picture. The camera then moves in to the picture | "`↓` moves down: each file previewed as you pass" |
+| 7 | 32.2 s | "Type a slash to filter by name. Step into a preview to find a word, or turn a PDF's pages. All without leaving your terminal." | `/pdf` typed: the list is down to `report.pdf`. `→` moves to the preview and the camera follows; `/croissant` highlights the word, twice; `t` shows the first page as an image, with its chart; `]` turns to the second page; the camera moves back out | "`/` filters by name · in a preview, find a word or turn pages" |
+
+**Changed 2026-12-27, later the same day: the finder is opened with its command.** The user watched the third
+version and asked: "can show the tos finder command in termos-reel.mp4 too". Until then the tour opened the
+finder with `Ctrl+t` `f`. Now it opens a new tab (`Ctrl+t` `n`, a shell in the same folder) and types
+`tos finder` there, as scene 2 types `tos claude`; the finder tab opens within half a second
+([finding](../findings/2026-12-27-reel-finder-command-and-chief-issues-first.md)). Scene 5 becomes: "Open the
+built-in finder with one command. Step into a folder, there's the plan, and step back out.", with the caption
+"`tos finder`: `→` into a folder, `←` back out". The camera is on the command, as large as `tos claude` in
+scene 2, and moves out to the whole terminal as the finder opens. The finder is there a frame or two after
+`Return`, so the shot of the command ends just before the key and holds its last frame: the finished command
+stays for 1.2 s. The sentence is 1.1 s longer than the one it replaces, and so is the video: 53.9 s.
+
+Every key press falls on the words that name it, because each shot starts at the moment the tour pressed the
+key (`to_folder`, `to_html`, …) and lasts as long as the voice gives it. The previews are shown at the speed
+they were recorded: each was on screen within 0.25 s of its key, except the video's frame, which took 0.9 s
+and is shown at twice the speed ([finding](../findings/2026-12-27-reel-navigation-and-chief-video.md)).
+
+### The login name
+
+Claude Code sometimes lists files with their owner while it works, which puts your login name on the screen:
+it did in three of four takes of the README's demo
+([finding](../findings/2026-12-27-finder-demo-recording.md)). This video asks Claude for the same plan now, so
+it does what `record.py` does:
+
+```
+┌ the tour ──────────────┐ 1 every screen it reads:   ┌ take.json ───────────────┐ 3 each shot, without  ┌ film() ─┐
+│ wait_for_claude() and  │──time, and whether your───▶│ "private": the stretches │──those stretches─────▶│ the     │
+│ the other screen reads │  login name was on it      │ when the name was there  │                       │ video   │
+└────────────────────────┘ 2 private_stretches()      └──────────────────────────┘                       └─────────┘
+```
+
+A shot that would show nothing else stops the script, and the take is recorded again. The script reads only
+the pane that has the focus, so the frames are still looked at before posting.
+
+**What the first take taught (2026-12-27):** the first take's video showed the login name for about 1.5 s, in
+the scene "Its plan opens beside it": Claude had run `ls -laR`, and a line of its output names each file's
+owner. The take said the name never showed. The cause: between sending the prompt and the plan file's
+appearing, the tour waited for the file and did not read the screen, and that is when the listing was there.
+`claude_tour()` now reads the screen about once a second during that wait too. The second take found the name
+from 13.0 to 24.7 s of the recording and the video leaves that stretch out: the scene goes from Claude starting
+to work to Claude writing the plan. Both takes were then searched frame by frame for the picture of the name
+([finding](../findings/2026-12-27-reel-navigation-and-chief-video.md), "The takes").
 
 ## What was checked, and what it changes
 
@@ -250,6 +387,17 @@ knowledge, not measured.
 8. ~~*2026-12-22:* HTML in the finder scene and the scene about the other agents.~~ **Done:** a new recording
    (the tour pauses on `index.html`), the card in `reel.html`, and scenes that can show cards in `reel.py`.
    [Finding](../findings/2026-12-22-reel-html-and-agents.md).
+
+9. ~~*2026-12-27:* more of the finder's navigation.~~ **Done:** the tour is in two parts, `claude_tour()` and
+   `finder_tour()`; three finder scenes; a new take, kept in `dist/termos-reel-take/` (the posted version's is
+   now `dist/termos-reel-take-v2/`). Later the same day, at the user's request, the finder is opened by typing
+   `tos finder` in a new tab, and the take was recorded again. `dist/termos-reel.mp4` is 53.9 s. Findings:
+   [the first take](../findings/2026-12-27-reel-navigation-and-chief-video.md),
+   [the take with the command](../findings/2026-12-27-reel-finder-command-and-chief-issues-first.md).
+10. ~~*2026-12-27:* the second video, about `tos chief`.~~ **Done:** [its plan](2026-12-27-chief-reel.md).
+11. ~~*(user)* Watch both with sound. *(with the user's go-ahead)* Post them.~~ **Posted 2026-12-27,** on the
+    user's "post both videos to facebook and youtube with attractive marketing captions":
+    [the links](#posted-2026-12-27).
 
 **To change the video without recording again:** `python3 scripts/demo/reel.py --take dist/termos-reel-take`
 reuses the recording kept there (`--take <folder>` records into a folder that has none yet). The words are in `story()`; a changed sentence is

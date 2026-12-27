@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""Makes the marketing video for Facebook Reels and YouTube Shorts: 1080×1920, about 40 s, with a voice-over.
+"""Makes the marketing video for Facebook Reels and YouTube Shorts: 1080×1920, about 53 s, with a voice-over.
 
     cargo build --release
     python3 scripts/demo/reel.py [--out dist/termos-reel.mp4] [--take DIR] [--video FILE] [--image FILE]
                                  [--voices DIR] [--voice NAME] [--tos target/release/tos]
 
-It shows tos as a companion for Claude Code: `tos claude` writes a plan, which opens in the docs pane beside it;
-lines copied from the pane go back into Claude's prompt; then the finder finds the plan and previews a web
-page, a PDF, a picture and a video. A card then names the other agents it starts, and the end card the links.
-Plan: docs/plans/2026-12-21-reel-and-short.md.
+It shows tos as a companion for Claude Code: `tos claude` writes a plan into a folder, and it opens in the docs
+pane beside it; lines copied from the pane go back into Claude's prompt; then the finder, opened with
+`tos finder` in a new tab, and how you move around in it: into that folder and out, down the files with each
+one previewed, a filter by name, a word found in a preview and a PDF's pages turned. A card then names the
+other agents it starts, and the end card the links. Plan: docs/plans/2026-12-21-reel-and-short.md.
+chief_reel.py makes the video of `tos chief` with this script's camera and voice.
 
 It records like record.py (the same sample folder, virtual display, Ghostty and key presses, see there), but
 in a terminal of 80×26 cells with large text, and then films that recording with a camera: each scene shows the
@@ -26,6 +28,11 @@ pane where things happen, as wide as a phone's screen. A scene lasts as long as 
 --take DIR keeps the recording there (raw.mkv and take.json: the times of each moment and where the panes
 were). Run again with the same --take and the video is made again from it, without recording: for changing the
 words, the camera or the look.
+
+Claude can put your login name on the screen while it works, by listing files with their owner, say. The tour
+reads the screen as it goes, take.json keeps the stretches when the name was there, and no shot shows them. A
+scene with nothing else to show stops the script: record again. Look at the video before you publish it all
+the same: the script only reads the pane that has the focus.
 
 Needs what record.py needs, and for the voice kokoro-onnx (pip) with its two files, kokoro-v1.0.onnx and
 voices-v1.0.bin (from github.com/thewh1teagle/kokoro-onnx/releases, model-files-v1.0), in --voices; and Google
@@ -54,6 +61,7 @@ HERE = Path(__file__).resolve().parent
 COLS, ROWS = 80, 26
 FONT_SIZE = 30  # cells of 24×53 pixels in Ghostty: the terminal is 1920×1378
 FPS = 30
+SCREEN = "2000x1440"  # the virtual display, a little larger than the terminal
 PICTURE_WIDTH = 1200  # pixels: the width of the finder's preview in that terminal, inside its frame
 
 W, H = 1080, 1920
@@ -88,20 +96,24 @@ class Scene:
     hold: float = 0.0  # seconds the scene stays after its sentence
 
 
+def pane_views(take, name):
+    """The camera's view of each pane that was on screen when the tour noted the layout `name` (Demo.look), by
+    the pane's kind: the pane with its frame. One taller than the window's shape is cut at the bottom, so its
+    top rows show as large as they go: whole rows, so no line is cut through."""
+    cell = (take["size"][0] / take["cols"], take["size"][1] / take["rows"])
+    views = {}
+    for q in take["panes"].get(name, []):
+        if q["visible"]:
+            most = int(q["pane_columns"] * cell[0] * WINDOW[3] / WINDOW[2] / cell[1])
+            views[q["kind"]] = (q["pane_x"], q["pane_y"], q["pane_columns"], min(q["pane_rows"], most))
+    return views
+
+
 def story(take):
     """The video's scenes, with the camera's views read from where the panes were (take["panes"])."""
-    cell = (take["size"][0] / take["cols"], take["size"][1] / take["rows"])
-    at = {(tab, q["kind"]): q for tab, ps in take["panes"].items() for q in ps if q["visible"]}
-
-    def pane(tab, kind):
-        """A pane with its frame. One taller than the window's shape is cut at the bottom, so its top rows show
-        as large as they go: whole rows, so no line is cut through."""
-        q = at[tab, kind]
-        most = int(q["pane_columns"] * cell[0] * WINDOW[3] / WINDOW[2] / cell[1])
-        return (q["pane_x"], q["pane_y"], q["pane_columns"], min(q["pane_rows"], most))
-
     whole = (0, 0, take["cols"], take["rows"])
-    claude, docs, preview = pane("claude", "terminal"), pane("claude", "docs"), pane("finder", "preview")
+    claude, docs = (pane_views(take, "claude")[kind] for kind in ("terminal", "docs"))
+    preview = pane_views(take, "finder")["preview"]
     return [
         Scene("Meet termos: the terminal workspace built for Claude Code.",
               "Meet *termos*: the terminal workspace for Claude Code",
@@ -119,15 +131,38 @@ def story(take):
               "Copy lines *back into the prompt*",
               [Shot("select-0.2", "copied-0.5", docs, share=0.5),
                Shot("paste-0.5", "pasted-0.2", docs, claude, share=0.5, move=(0.0, 0.3))]),
-        Scene("A built-in finder finds any file and previews it: Markdown, HTML, PDF pages, pictures, even video. "
+        # The finder's part: each key press falls on the words that name it.
+        Scene("Open the built-in finder with one command. Step into a folder, there's the plan, and step back out.",
+              "`tos finder`: `→` into a folder, `←` back out",
+              # The command is typed in a new tab, whose shell is where Claude's pane is in the first: the same
+              # view shows it as large as `tos claude`. The finder is there a frame or two after `Return`, so the
+              # first shot ends just before the key and holds its last frame, the finished command, for about a
+              # second. The camera moves out as the finder opens.
+              [Shot("to_command-0.3", "finder-0.12", claude, share=2.1),
+               Shot("finder-0.12", "finder+0.95", claude, whole, share=0.9, move=(0.1, 0.65)),
+               Shot("to_folder", "to_folder+2.4", whole, share=2.5),
+               Shot("to_out", "to_out+1.1", whole, share=1.1)]),
+        Scene("Arrow down: a web page, a video, a Word file, a spreadsheet, a PDF, a picture. "
+              "Each one previewed as you pass.",
+              "`↓` moves down: *each file previewed* as you pass",
+              # The video's frame takes most of a second to load, so its stretch is shown at twice the speed.
+              # README.md and sales.csv, which the voice doesn't name, go by quickly.
+              [Shot("to_html", "to_html+1.7", whole, share=1.9),
+               Shot("to_video", "to_video+1.4", whole, share=0.7),
+               Shot("to_word", "to_word+0.85", whole, share=0.85),
+               Shot("to_sheet", "to_sheet+0.75", whole, share=0.75),
+               Shot("to_markdown", "to_markdown+0.2", whole, share=0.2),
+               Shot("to_pdf", "to_pdf+0.55", whole, share=0.55),
+               Shot("to_csv", "to_csv+0.2", whole, share=0.2),
+               Shot("to_picture", "walked", whole, preview, share=2.97, move=(0.3, 0.6))]),
+        Scene("Type a slash to filter by name. Step into a preview to find a word, or turn a PDF's pages. "
               "All without leaving your terminal.",
-              "The finder previews *Markdown, HTML, PDFs, pictures, video*",
-              # Each kind shows as the voice names it.
-              [Shot("finder-0.4", "found-0.2", whole, preview, share=0.40, move=(0.4, 0.8)),
-               Shot("html+0.2", "html_end-0.1", preview, share=0.10),
-               Shot("pdf+0.1", "pdf_end-0.1", preview, share=0.12),
-               Shot("picture+0.1", "picture_end-0.1", preview, share=0.08),
-               Shot("video+0.1", "video_end-0.1", preview, whole, share=0.30, move=(0.5, 1.0))]),
+              "`/` filters by name · in a preview, *find a word* or *turn pages*",
+              [Shot("to_filter-0.2", "filtered", whole, share=2.45),
+               Shot("to_preview-0.1", "found-0.6", whole, preview, share=2.15, move=(0.0, 0.3)),
+               Shot("to_pages-0.1", "to_pages+0.9", preview, share=1.0),
+               Shot("to_next-0.1", "to_next+0.8", preview, share=0.9),
+               Shot("to_next+0.8", "end", preview, whole, share=2.26, move=(0.25, 0.75))]),
         # tos has no `tos opencode`: the card and the sentence say so, by showing it started on its own.
         Scene("Codex and Antigravity work the same way. Open Code, or any other agent, runs in a tab.",
               "Also for *Codex*, *Antigravity* and *OpenCode*",
@@ -137,47 +172,52 @@ def story(take):
     ]
 
 
-def panes(d):
-    """Where each pane is now, in cells: `tos list-panes -j`."""
-    out = subprocess.run([str(d.tos), "list-panes", "-j"], env=d.env, capture_output=True, text=True, check=True)
-    return json.loads(out.stdout)
+FOUND = "croissant"  # a word the tour finds in report.pdf's text: it is there twice
 
 
 def tour(d):
-    """Drives tos through the video's story, naming each moment (d.mark) for the scenes to cut between.
-
-    The folder lists index.html, the video, notes.docx, overheads.xlsx, plan.md (once Claude wrote it), README.md,
-    report.pdf, sales.csv and the picture, in that order."""
-    layout = {}
+    """Drives tos through the video's story, naming each moment (d.mark) for the scenes to cut between, and
+    noting where the panes are in each tab (d.look) for the camera."""
     d.type("tos attach")
     d.key("Return", wait=1.6)
+    claude_tour(d)
+    finder_tour(d)
 
-    # Claude Code, with the docs pane.
+
+def claude_tour(d):
+    """`tos claude` writes a plan into plans/, which opens in the docs pane beside it; a few of its lines go from
+    the docs pane into Claude's prompt."""
+    plan = d.folder / record.PLAN
     d.mark("command")
     d.type("tos claude")
     d.key("Return", wait=0.5)
     d.wait_screen(lambda s: "❯" in s, "Claude's prompt", timeout=30)
     time.sleep(1.2)
     d.mark("prompt")
-    d.type(record.CLAUDE_PROMPT, wait=0.8)
+    d.type(record.PLAN_PROMPT, wait=0.8)
     d.mark("asked")
     d.key("Return", wait=0)
     end = time.monotonic() + 300
-    while not (d.folder / "plan.md").exists():  # the docs pane shows it at once
+    looked = d.now()
+    while not plan.exists():  # the docs pane shows it at once
         if time.monotonic() > end:
-            sys.exit("Claude hadn't written plan.md after 300 s")
+            sys.exit(f"Claude hadn't written {record.PLAN} after 300 s")
+        # A look at the screen about once a second: that is how the take knows when your login name was on it.
+        if d.now() - looked >= 1.0:
+            looked = d.now()
+            d.screen()
         time.sleep(0.1)
     d.mark("file")
-    d.wait_for_claude(d.folder / "plan.md")
+    d.wait_for_claude(plan)
     d.mark("written")
     time.sleep(3.0)
-    layout["claude"] = panes(d)
+    d.look("claude")
     d.mark("read")
 
     # A few of the plan's lines, from the docs pane into Claude's prompt.
     d.key("ctrl+p", gap=0.3, wait=0)
     d.key("Right", "Escape", wait=0.8)
-    steps = record.lines_to_first_step(d.screen())
+    steps = record.lines_to_first_step(d.screen(), plan.name)
     d.mark("select")
     d.key("V", wait=0.4)
     d.key(*["j"] * steps, gap=0.18, wait=0.5)
@@ -191,39 +231,65 @@ def tour(d):
     d.key("ctrl+shift+v", wait=2.4)
     d.mark("pasted")
 
-    # The finder, in a new tab: `/` finds the plan, then the web page, a PDF's page, the picture and the video.
+
+def finder_tour(d):
+    """The finder, in a new tab, and how you move around in it: into the folder Claude made and out again; down
+    the files, each previewed as it is passed; a filter by name; then into the preview, where a word is found
+    and a PDF's pages are turned.
+
+    The folder lists plans/ (once Claude made it), index.html, the video, notes.docx, overheads.xlsx, README.md,
+    report.pdf, sales.csv and the picture, in that order. A moment named "to_…" is just before the key that
+    goes there, so a scene can start with the key press."""
+    # A new tab, which starts a shell in the same folder, and the command typed there. `Ctrl+t` `f` opens the
+    # same finder tab without a command; the video shows the command, as it does for `tos claude`.
+    d.mark("to_tab")
     d.key("ctrl+t", gap=0.3, wait=0)
-    d.key("f", wait=1.8)
-    layout["finder"] = panes(d)
+    d.key("n", wait=1.2)
+    d.mark("to_command")
+    d.type("tos finder", wait=0.3)
     d.mark("finder")
-    d.type("/plan", wait=0.6)
-    d.key("Return", wait=0.3)
-    time.sleep(2.4)
-    d.mark("found")
-    d.key("Escape", wait=1.0)  # the filter clears, and the first file is selected: index.html, shown as text
-    d.mark("html")
-    time.sleep(2.4)
-    d.mark("html_end")
+    d.key("Return", wait=1.8)
+    d.look("finder")
+    d.mark("opened")  # on plans, the first in the list: its preview lists what's in the folder
+    time.sleep(1.2)
 
-    d.key(*["Down"] * 6, gap=0.1, wait=1.0)  # report.pdf
+    d.mark("to_folder")
     d.key("Right", wait=0.3)
-    d.key("t", wait=1.8)  # its pages, as images
-    d.mark("pdf")
-    time.sleep(2.2)
-    d.mark("pdf_end")
-    d.key("t", wait=0.4)
-    d.key("Left", wait=0.2)
+    d.wait_screen(lambda s: Path(record.PLAN).name in s, "the plan in the finder's list", timeout=10)
+    time.sleep(2.4)  # the plan, rendered
+    d.mark("to_out")
+    d.key("Left", wait=1.6)
 
-    d.key(*["Down"] * 2, gap=0.1, wait=1.4)  # the picture
-    d.mark("picture")
-    time.sleep(2.4)
-    d.mark("picture_end")
+    # Down the files. The video's frame, the PDF's text and the picture take a moment to load.
+    for name, wait in (("html", 1.6), ("video", 2.4), ("word", 1.8), ("sheet", 1.8), ("markdown", 1.4),
+                       ("pdf", 1.8), ("csv", 1.4), ("picture", 2.6)):
+        d.mark(f"to_{name}")
+        d.key("Down", wait=wait)
+    d.mark("walked")
 
-    d.key(*["Up"] * 7, gap=0.1, wait=1.6)  # the video
-    d.mark("video")
-    time.sleep(2.6)
-    d.mark("video_end")
-    return layout
+    # A filter by name leaves the PDF.
+    d.mark("to_filter")
+    d.type("/pdf", wait=1.0)
+    d.key("Return", wait=1.2)
+    d.mark("filtered")
+
+    # Into the preview: a word found in the PDF's text, then its pages as images, and the next page.
+    d.mark("to_preview")
+    d.key("Right", wait=0.8)
+    d.mark("to_find")
+    d.type("/" + FOUND, wait=0.8)
+    d.key("Return", wait=1.6)
+    d.mark("found")
+    d.key("Escape", wait=0.4)  # the found words are cleared
+    d.mark("to_pages")
+    d.key("t", wait=2.4)
+    d.mark("pages")
+    time.sleep(1.0)
+    d.mark("to_next")
+    d.key("bracketright", wait=2.6)
+    d.mark("next")
+    time.sleep(1.5)
+    d.mark("end")
 
 
 def large_picture(source, out):
@@ -258,16 +324,25 @@ def record_take(args, take):
     for prog in ("Xvfb", "xdotool", "ffmpeg", "soffice", "ghostty", "dbus-run-session", "claude"):
         if not shutil.which(prog):
             sys.exit(f"{prog} is needed")
-    with record.recording(tos, cols=COLS, rows=ROWS, font_size=FONT_SIZE, fps=FPS, screen="2000x1440",
-                          extra=extra) as d:
-        layout = tour(d)
-        d.stop()
-        shutil.copy(d.raw, take / "raw.mkv")
-        (take / "take.json").write_text(json.dumps({
-            "size": d.size, "cols": COLS, "rows": ROWS, "fps": FPS, "length": d.length,
-            "marks": d.marks, "panes": layout,
-        }, indent=1))
+    with record.recording(tos, cols=COLS, rows=ROWS, font_size=FONT_SIZE, fps=FPS, screen=SCREEN, extra=extra) as d:
+        tour(d)
+        save_take(d, take)
+
+
+def save_take(d, take):
+    """Ends the recording and keeps it in `take`: raw.mkv, and take.json with the times of the moments the tour
+    named and where the panes were."""
+    d.stop()
+    take.mkdir(parents=True, exist_ok=True)
+    shutil.copy(d.raw, take / "raw.mkv")
+    private = record.private_stretches(d.looks, d.length)
+    (take / "take.json").write_text(json.dumps({
+        "size": d.size, "cols": COLS, "rows": ROWS, "fps": FPS, "length": d.length,
+        "marks": d.marks, "panes": d.layouts, "private": private,
+    }, indent=1))
     print(f"recorded {d.length:.0f} s into {take}")
+    for a, b in private:
+        print(f"  your login name was on the screen from {a:.1f} to {b:.1f} s: the video leaves that out")
 
 
 def speak(lines, voices, voice, cache):
@@ -344,7 +419,32 @@ def when(take, moment):
     return take["marks"][name] + float(offset or 0)
 
 
-def footage(raw, size, start, end, count):
+def kept(start, end, private):
+    """The stretch from `start` to `end` seconds of the recording, without the stretches in `private`: what is
+    left of it, in pieces."""
+    pieces = []
+    for a, b in sorted(private):
+        if a < end and b > start:
+            if a - start > 0.1:
+                pieces.append((start, a))
+            start = max(start, b)
+    return pieces + ([(start, end)] if end - start > 0.1 else [])
+
+
+def footage(raw, size, pieces, count):
+    """`count` frames of the recording's `pieces` ((start, end) in seconds, in order), each with its share of
+    them by its length."""
+    total = sum(b - a for a, b in pieces)
+    done = so_far = 0
+    for a, b in pieces:
+        so_far += b - a
+        n = round(count * so_far / total) - done
+        done += n
+        if n:
+            yield from stretch(raw, size, a, b, n)
+
+
+def stretch(raw, size, start, end, count):
     """`count` frames of the recording from `start` to `end` seconds, evenly: sped up to fit, or, if the stretch
     is shorter than that, at its own speed with its last frame held."""
     from PIL import Image
@@ -472,8 +572,14 @@ def film(take_dir, take, scenes, clips, pictures, out):
             so_far += shot.share
             count = round(length * so_far / total) - done
             start, end = when(take, shot.start), when(take, shot.end)
-            print(f"         {shot.start} to {shot.end}: {end - start:.1f} s in {count / FPS:.1f} s")
-            for i, frame in enumerate(footage(take_dir / "raw.mkv", size, start, end, count)):
+            pieces = kept(start, end, take.get("private", []))
+            if not pieces:
+                sys.exit(f"your login name was on the screen all the way from {shot.start} to {shot.end}: "
+                         "record again")
+            left = sum(b - a for a, b in pieces)
+            print(f"         {shot.start} to {shot.end}: {left:.1f} s in {count / FPS:.1f} s"
+                  + (f" ({end - start - left:.1f} s left out: your login name showed)" if left < end - start - 0.01 else ""))
+            for i, frame in enumerate(footage(take_dir / "raw.mkv", size, pieces, count)):
                 # The caption fades in as the scene starts and out as it ends.
                 shown = min(1.0, (done + i + 1) / (FADE * FPS), (length - done - i) / (FADE * FPS))
                 background = picture if shown >= 1 else Image.blend(base, picture, shown)
@@ -487,18 +593,18 @@ def film(take_dir, take, scenes, clips, pictures, out):
     print(f"{out}: {out.stat().st_size / 1e6:.1f} MB, {sum(lengths) / FPS:.1f} s, {W}x{H}")
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--tos", default=str(REPO / "target/release/tos"))
-    ap.add_argument("--out", default=str(REPO / "dist/termos-reel.mp4"), help="the video to write (.mp4)")
-    ap.add_argument("--take", help="a folder for the recording: recorded into it if it has none yet, and the video "
-                                   "is made from it (default: a temporary folder, recorded each time)")
-    ap.add_argument("--video", help="a video for the finder to show instead of the made-up one")
-    ap.add_argument("--image", help="a picture, or a video's frame from 10%% in, instead of the made-up one")
-    ap.add_argument("--voices", default="~/jieeostocks/voices",
-                    help="the folder with Kokoro's kokoro-v1.0.onnx and voices-v1.0.bin (default: %(default)s)")
-    ap.add_argument("--voice", default="af_heart", help="Kokoro's voice (default: %(default)s)")
-    args = ap.parse_args()
+def make(take_dir, story, voices, voice, out):
+    """Makes the video `out` from the recording kept in `take_dir`: `story(take)` gives its scenes."""
+    take = json.loads((take_dir / "take.json").read_text())
+    scenes = story(take)
+    clips = speak([scene.say for scene in scenes], voices, voice, take_dir / "voice")
+    pictures = stills(scenes, take_dir / "stills")
+    film(take_dir, take, scenes, clips, pictures, out)
+
+
+def run(args, record_take, story):
+    """What this script and chief_reel.py do with their arguments: record into --take if it has no recording yet
+    (`record_take(args, folder)`), then make --out from it."""
     out = Path(args.out).expanduser().resolve()
     if out.suffix != ".mp4":
         sys.exit(f"{out}: the name must end in .mp4")
@@ -507,14 +613,30 @@ def main():
     try:
         if not (take_dir / "take.json").is_file():
             record_take(args, take_dir)
-        take = json.loads((take_dir / "take.json").read_text())
-        scenes = story(take)
-        clips = speak([scene.say for scene in scenes], Path(args.voices).expanduser(), args.voice, take_dir / "voice")
-        pictures = stills(scenes, take_dir / "stills")
-        film(take_dir, take, scenes, clips, pictures, out)
+        make(take_dir, story, Path(args.voices).expanduser(), args.voice, out)
     finally:
         if temporary:
             shutil.rmtree(temporary, ignore_errors=True)
+
+
+def arguments(description, out):
+    """The arguments this script and chief_reel.py share."""
+    ap = argparse.ArgumentParser(description=description)
+    ap.add_argument("--tos", default=str(REPO / "target/release/tos"))
+    ap.add_argument("--out", default=str(REPO / "dist" / out), help="the video to write (.mp4; default: %(default)s)")
+    ap.add_argument("--take", help="a folder for the recording: recorded into it if it has none yet, and the video "
+                                   "is made from it (default: a temporary folder, recorded each time)")
+    ap.add_argument("--voices", default="~/jieeostocks/voices",
+                    help="the folder with Kokoro's kokoro-v1.0.onnx and voices-v1.0.bin (default: %(default)s)")
+    ap.add_argument("--voice", default="af_heart", help="Kokoro's voice (default: %(default)s)")
+    return ap
+
+
+def main():
+    ap = arguments(__doc__.split("\n")[0], "termos-reel.mp4")
+    ap.add_argument("--video", help="a video for the finder to show instead of the made-up one")
+    ap.add_argument("--image", help="a picture, or a video's frame from 10%% in, instead of the made-up one")
+    run(ap.parse_args(), record_take, story)
 
 
 if __name__ == "__main__":
