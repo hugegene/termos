@@ -1,13 +1,14 @@
 # Plan: the two videos take the place of the two demo GIFs, on the README and on the site
 
-**Status:** built and looked at from this machine; not committed or pushed, so not yet looked at as GitHub
-serves it (see **Built**, at the end) · **Date:** 2026-12-28 ·
+**Status:** done: pushed as commit `548b8e8` on 2026-12-28, and looked at as GitHub and GitHub Pages serve it
+(see **Built**, at the end) · **Date:** 2026-12-28 ·
 **Asked by:** the user ("replace the 2 gifs on the github and github page with the video(s)", and on
 2026-12-28 "the links of the youtube videos"), in the issue
 `~/tos-issues/doing/2026-12-27-2211-termos-replace-demo-gifs-with-videos.md` ·
 **Builds on:** [the two marketing videos](2026-12-21-reel-and-short.md), [the `tos chief` video](2026-12-27-chief-reel.md),
 [the site](2026-11-13-github-pages.md) ·
 **Findings:** [the YouTube videos in a page and in a README](../findings/2026-12-28-youtube-videos-on-readme-and-site.md),
+[the two pages as served after the push](../findings/2026-12-28-videos-as-served.md),
 [how a video shows on the README and on the site](../findings/2026-12-27-video-on-readme-and-site.md)
 
 ## Decision
@@ -126,7 +127,7 @@ as `https://www.youtube.com/watch?v=<id>`.
 
 ## Built (2026-12-28)
 
-Steps 1 to 7 are done. Step 8 waits for the push.
+All eight steps are done. Steps 1 to 7 were done before the push, and step 8 after it.
 
 | File | What changed |
 |---|---|
@@ -149,5 +150,17 @@ Steps 1 to 7 are done. Step 8 waits for the push.
 | The README's two blocks in a page as wide as GitHub's | Each picture is 360×640 pixels, centred, and it and the line under it link to the video's address on YouTube |
 | `python3 scripts/demo/poster.py`, run twice | The same two files, byte for byte |
 
-**Not checked yet:** `https://github.com/hugegene/termos` and `https://termos.ji-eeo.com/` as they are served.
-Both need the push, which waits for the user.
+**Checked after the push** (commit `548b8e8`, at the user's word), as the two pages are served
+([finding](../findings/2026-12-28-videos-as-served.md)):
+
+| Check | Result |
+|---|---|
+| `https://termos.ji-eeo.com/` | The served page is `site/index.html`, byte for byte, deployed 20 seconds after the push. A click on each player played its video in the page. No cookies |
+| `https://github.com/hugegene/termos` | Both pictures show, 360×640 pixels and centred, where the GIFs were. One click on each opened its video on YouTube, playing |
+| `https://termos.ji-eeo.com/demo-short.gif` | 404, as intended: the site no longer carries the file |
+| `docs/chief.md` on GitHub | Links to the `tos chief` video |
+
+**Asked after the push:** "README.md cannot play the video embedded?" No, not from YouTube: GitHub's renderer
+turns a YouTube player into text and removes a `<video>` tag (measured in the same finding). The one way is
+the fourth row of "The README" under "Options considered": the video files uploaded to GitHub as attachments.
+Not done; it is the user's to decide.
