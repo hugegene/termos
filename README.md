@@ -73,7 +73,7 @@ tab of its own, watches two things, and opens a Claude tab for each piece of wor
 - **A folder of issues, every 5 seconds:** one Markdown file for each task, written by you or by Claude, naming
   the folder to work in. They are solved one at a time: the next one starts when you close the tab.
 
-[![tos chief start opens the poller's tab, where its log shows; a review is requested on pull request 2 and the poller opens the tab rev-2, where Claude reviews it and waits before posting; an issue file appears in ~/tos-issues/todo and the poller opens a tab for it, where Claude solves it; closing that tab moves the issue to done](docs/images/chief-demo.gif)](docs/chief.md)
+[![tos chief start opens the poller's tab, where its log shows; a review is requested on pull request 2 and the poller opens the tab rev-2, where Claude reviews it and waits before posting; a Claude started in ~/tos-issues is told a task and writes it down as an issue file, shown beside it; the poller's log shows it opening a tab for the issue, where another Claude solves it; closing that tab moves the issue to done](docs/images/chief-demo.gif)](docs/chief.md)
 
 ```bash
 tos chief init     # writes ~/.config/termos/chief.env: set REPO_DIRS (your clones) and ISSUES_DIR (the issue folder)

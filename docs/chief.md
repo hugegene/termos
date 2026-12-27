@@ -4,7 +4,7 @@
 
 It can also work through [a queue of your own issues](#the-issue-queue), Markdown files in a folder, one Claude tab at a time.
 
-![tos chief start opens the poller's tab, where its log shows; a review is requested on pull request 2 and the poller opens the tab rev-2, where Claude reviews it and waits before posting; an issue file appears in ~/tos-issues/todo and the poller opens a tab for it, where Claude solves it; closing that tab moves the issue to done](images/chief-demo.gif)
+![tos chief start opens the poller's tab, where its log shows; a review is requested on pull request 2 and the poller opens the tab rev-2, where Claude reviews it and waits before posting; a Claude started in ~/tos-issues is told a task and writes it down as an issue file, shown beside it; the poller's log shows it opening a tab for the issue, where another Claude solves it; closing that tab moves the issue to done](images/chief-demo.gif)
 
 *Recorded by `scripts/demo/chief.py`, with a stand-in for GitHub and the real Claude Code.*
 

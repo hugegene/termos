@@ -6,13 +6,15 @@ issue in its queue, and opens a Claude tab for each.
     python3 scripts/demo/chief.py [--tos target/release/tos] [--out FILE.gif|FILE.webp] [--stand-in] [--keep]
 
 The tour: `tos chief start` puts the poller in a tab; a review is requested on pull request 2 and the poller opens
-the tab rev-2, where Claude reviews it; an issue appears in ~/tos-issues/todo and the poller opens a tab for it,
-where Claude solves it; closing that tab moves the issue to done/.
+the tab rev-2, where Claude reviews it; a Claude started in ~/tos-issues is told a task and writes it down as an
+issue; the poller's tab shows it opening a tab for that issue, where another Claude solves it; closing that tab
+moves the issue to done/. A caption names the tab at each jump from one tab to another.
 
 GitHub is a stand-in: a web server in this script, which the poller asks instead of api.github.com
 (TOS_CHIEF_GITHUB_API), and a `gh` that answers `gh pr view` and `gh pr diff` from a local repository. Claude
 Code is the real one, with your login. `--stand-in` replaces it too, with a script that shows its first message
-and says it has finished: for working on the tour without waiting for Claude.
+and says it has finished, and this script then writes the issue itself: for working on the tour without waiting
+for Claude.
 
 Needs what record.py needs (Xvfb, Ghostty, xdotool, ffmpeg, LibreOffice, Pillow) and git. Like record.py, nothing
 touches your own sessions, settings or files: everything runs with its own HOME under /tmp, removed afterwards.
@@ -46,9 +48,10 @@ from record import REPO  # noqa: E402
 LOGIN = "sam"  # whose reviews are requested
 PR_TITLE = "Add a discount to the total"
 PR_BODY = "The report's total can now be reduced by a discount, given in percent."
-ISSUE_NAME = "2026-12-27-1530-widgets-export-button.md"
-ISSUE_TAB = "iss-widgets-export-button"
-CLAUDE_SHOWN = 6.0  # seconds that each of Claude's two jobs takes in the animation, at most (sped up to fit)
+# What the Claude in ~/tos-issues is told. The folder's CLAUDE.md, which the poller wrote, says what to do with it.
+TASK = "In widgets, the Export button does nothing: export_csv() in report.py returns an empty string, not CSV"
+ISSUE_NAME = "2026-12-27-1530-widgets-export-button.md"  # the issue --stand-in writes; Claude names its own
+CLAUDE_SHOWN = 5.0  # seconds that each of Claude's three jobs takes in the animation, at most (sped up to fit)
 
 REPORT = '''"""A sales report: rows of (item, units sold, price)."""
 
@@ -327,14 +330,13 @@ def go_to(d, tab):
     d.key(str(tab), wait=0.8)
 
 
-def claude_works(d, tab, caption, shown=CLAUDE_SHOWN, timeout=420):
-    """Shows `caption` and waits until Claude in `tab` has finished its first pass: chief's Stop hook then puts
-    "* " before the tab's name. If that takes longer than `shown` seconds, the stretch is sped up to fit, and the
-    caption says by how much."""
+def claude_works(d, done, what, caption, shown=CLAUDE_SHOWN, timeout=420):
+    """Shows `caption` and waits until `done()`: Claude has finished `what`. If that takes longer than `shown`
+    seconds, the stretch is sped up to fit, and the caption says by how much."""
     start = d.now()
     d.captions.append((start, caption))
     at = len(d.captions) - 1
-    wait_until(lambda: any(t["name"] == "* " + tab for t in tabs(d)), f"Claude to finish in {tab}", timeout)
+    wait_until(done, f"Claude to finish {what}", timeout)
     time.sleep(1.0)  # its last lines are drawn
     factor = round((d.now() - start) / shown)
     if factor >= 2:
@@ -342,7 +344,21 @@ def claude_works(d, tab, caption, shown=CLAUDE_SHOWN, timeout=420):
         d.fast.append((start, d.now(), factor))
 
 
-def tour(d, issues):
+def first_pass_done(d, tab):
+    """Whether Claude in `tab` has finished its first pass: chief's Stop hook then puts "* " before the tab's name."""
+    return lambda: any(t["name"] == "* " + tab for t in tabs(d))
+
+
+def jump(d, tab, what, pause=0.7):
+    """Goes to `tab` (its name, or its number), under a caption that shows the keys and says which tab it is."""
+    if not isinstance(tab, int):
+        names = [t["name"] for t in tabs(d)]
+        tab = next(i for i, n in enumerate(names, 1) if n in (tab, "* " + tab))
+    d.caption(f"`Ctrl+t` `{tab}` · {what}", pause=pause)
+    go_to(d, tab)
+
+
+def tour(d, issues, stand_in):
     d.caption("In a tos session", pause=0.5)
     d.type("tos attach")
     d.key("Return", wait=1.3)
@@ -355,58 +371,80 @@ def tour(d, issues):
     if not (tab_named(d, "poller") or {}).get("active"):
         go_to(d, "poller")
     d.snap()
-    time.sleep(2.0)
-    d.caption("The poller asks GitHub which pull requests need you (every minute; here, every 3 seconds)", pause=2.8)
+    time.sleep(1.6)
+    d.caption("The poller asks GitHub which pull requests need you (every minute; here, every 3 seconds)", pause=2.6)
 
     # 2. A review is requested: the poller's next search finds it.
     GitHub.requested.set()
     wait_until(lambda: tab_named(d, "rev-2"), "the tab rev-2", 30)
-    d.caption("Your review is requested on pull request 2: the poller opens the tab rev-2", pause=2.2)
+    d.caption("New line: your review is requested on pull request 2, and the poller opened the tab rev-2", pause=2.4)
     d.snap()
 
     # 3. Inside it. Claude is at work by now.
-    d.caption("`Ctrl+t` `3` goes to it: Claude, in your clone of the repository", pause=0.6)
-    go_to(d, "rev-2")
-    claude_works(d, "rev-2", "Claude reviews the pull request")
+    jump(d, "rev-2", "the pull request's tab")
+    claude_works(d, first_pass_done(d, "rev-2"), "the review", "Claude, in your clone, reviews the pull request")
     d.caption("`* rev-2`: the review is ready, and nothing is posted until you say so", pause=1.0)
     d.snap()
-    time.sleep(3.0)
+    time.sleep(2.6)
 
-    # 4. An issue. Its time is a few seconds ahead, and the poller leaves a file alone until 3 seconds after its
-    # time, so `cat` shows it before it moves to doing/.
-    d.caption("`Ctrl+t` `1` · The poller also watches a folder of issues: a Markdown file for each task", pause=0.6)
-    go_to(d, 1)
-    issue = issues / "todo" / ISSUE_NAME
-    issue.write_text(ISSUE)
-    ahead = time.time() + 3.0
-    os.utime(issue, (ahead, ahead))
-    d.type("cat ~/tos-issues/todo/*", wait=0.3)
+    # 4. An issue, made the way you make one: tell a Claude that runs in the issues folder.
+    jump(d, 1, "your shell")
+    d.caption("Start Claude in the issues folder", pause=0.3)
+    d.type("cd tos-issues")
+    d.key("Return", wait=0.3)
+    d.type("tos claude")
+    d.key("Return", wait=0.5)
+    if stand_in:
+        time.sleep(1.5)
+    else:
+        d.wait_screen(lambda s: "❯" in s, "Claude's prompt", timeout=40)
+        time.sleep(1.0)
+    d.caption("Tell it the task", pause=0.3)
+    d.xdo("type", "--delay", "30", TASK)
+    time.sleep(0.5)
     d.key("Return", wait=0)
-    wait_until(lambda: tab_named(d, ISSUE_TAB), "the issue's tab", 30)
-    d.caption("An issue, written by you or by Claude, names its folder: the poller opens a tab for it there", pause=2.6)
+    if stand_in:
+        (issues / "todo" / ISSUE_NAME).write_text(ISSUE)
+    written = lambda: sorted((issues / "todo").glob("*.md"))
+    claude_works(d, written, "the issue", "Claude writes the task down as an issue: a Markdown file in todo/")
+    # The poller takes a file 3 seconds after it was last changed. A time a little ahead gives the recording those
+    # seconds to show the file, and then to be in the poller's tab when its line comes.
+    ahead = time.time() + 2.5
+    for issue in written():
+        os.utime(issue, (ahead, ahead))
+    d.caption("The issue, beside Claude: the task, and the folder to work in", pause=1.0)
+    d.snap()
+    time.sleep(1.4)
+
+    # 5. The poller finds it.
+    jump(d, "poller", "the poller's tab", pause=0.5)
+    wait_until(lambda: any(t["name"].startswith("iss-") for t in tabs(d)), "the issue's tab", 40)
+    issue_tab = next(t["name"] for t in tabs(d) if t["name"].startswith("iss-"))
+    d.caption("New line: the poller found the issue, and opened a tab for it in the folder it names", pause=2.6)
     d.snap()
 
-    # 5. Inside it.
-    d.caption("`Ctrl+t` `4` goes to it: `tos claude`, in ~/widgets, told which issue to solve", pause=0.6)
-    go_to(d, ISSUE_TAB)
-    claude_works(d, ISSUE_TAB, "Claude solves the issue, and writes the result into the issue's file")
+    # 6. Inside it.
+    jump(d, issue_tab, "the issue's tab")
+    claude_works(d, first_pass_done(d, issue_tab), "the issue",
+                 "Another Claude, in ~/widgets, solves the issue and writes the result into its file")
     d.caption("Solved. One issue at a time: the next one waits until you close this tab", pause=1.0)
     d.snap()
-    time.sleep(3.0)
+    time.sleep(2.6)
 
-    # 6. Closing the tab is what says "done".
+    # 7. Closing the tab is what says "done".
     d.caption("`Ctrl+t` `x` closes the tab", pause=0.6)
     d.key("ctrl+t", gap=0.3, wait=0)
     d.key("x", wait=0.6)
-    wait_until(lambda: not tab_named(d, ISSUE_TAB), "the issue's tab to close", 10)
-    wait_until(lambda: (issues / "done" / ISSUE_NAME).exists(), "the issue to reach done/", 15)
+    wait_until(lambda: not tab_named(d, issue_tab), "the issue's tab to close", 10)
+    wait_until(lambda: sorted((issues / "done").glob("*.md")), "the issue to reach done/", 15)
     if not (tab_named(d, "poller") or {}).get("active"):
-        go_to(d, "poller")
-    d.caption("The poller sees the tab is gone and moves the issue to done/: the next one in todo/ can start", pause=1.0)
+        jump(d, "poller", "the poller's tab", pause=0.5)
+    d.caption("New line: the tab is gone, so the issue moved to done/ and the next one in todo/ can start", pause=1.0)
     d.snap()  # before the end: the palette's frame must be one that was recorded
-    time.sleep(3.8)
+    time.sleep(3.6)
     # What Claude left, for whoever runs this to check.
-    print("--- the issue, in done/\n" + (issues / "done" / ISSUE_NAME).read_text())
+    for done in sorted((issues / "done").glob("*.md")):
+        print(f"--- {done.name}, in done/\n{done.read_text()}")
 
 
 def main():
@@ -440,7 +478,7 @@ def main():
 
     with record.recording(tos, use_claude=not args.stand_in, keep=args.keep, prepare=prepare) as demo:
         try:
-            tour(demo, homes[0] / "tos-issues")
+            tour(demo, homes[0] / "tos-issues", args.stand_in)
         except Exception:
             print("--- the screen when it failed\n" + demo.screen(), file=sys.stderr)
             log = Path(demo.env["TOS_STATE_DIR"]) / "chief/chief.log"
