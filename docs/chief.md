@@ -1,0 +1,332 @@
+# tos chief
+
+`tos chief` hands work to Claude tabs. It watches GitHub every minute, and when a PR needs you, it opens a tab with Claude in your own clone of the repo and gives Claude a one-line instruction. Claude uses the repo's own `CLAUDE.md` and skills, such as `/review`. Each message tells Claude to wait for you before posting or pushing.
+
+It can also work through [a queue of your own issues](#the-issue-queue), Markdown files in a folder, one Claude tab at a time.
+
+![tos chief start opens the poller's tab, where its log shows; a review is requested on pull request 2 and the poller opens the tab rev-2, where Claude reviews it and waits before posting; an issue file appears in ~/tos-issues/todo and the poller opens a tab for it, where Claude solves it; closing that tab moves the issue to done](images/chief-demo.gif)
+
+*Recorded by `scripts/demo/chief.py`, with a stand-in for GitHub and the real Claude Code.*
+
+chief comes with `tos`: it is a Python script inside the `tos` program, which `tos chief` writes to `~/.local/share/termos/chief/` and runs. Until December 2026 it was a separate program, [prbot](https://github.com/hugegene/prbot). It drives tos the way any [extension](cli.md) does, through the command line, with commands such as `tos list-sessions`, `tos -s <session> action new-tab` and `tos -s <session> action rename-tab-by-id`. The tabs open in the tos session you start chief in, or, if you start it outside any session, in chief's own background session, `chief`. tos copied [zellij](https://zellij.dev)'s commands, so the same script also drives zellij (`MUX=zellij`).
+
+```
+ ┌────────┐ 1. search, every 60 s  ┌──────────────────────┐ 2. tos -s chief action new-tab -n rev-487 …  ┌──────────────────────┐
+ │ GitHub │ ◀───────────────────── │ poller tab:          │ ───────────────────────────────────────────▶ │ session "chief"      │
+ └────────┘                        │ tos chief poll       │                                              │  tab rev-487: claude │
+                                   └──────────────────────┘                                              └──────────────────────┘
+```
+
+## Setup
+
+You need Python 3.9 or later, the [GitHub CLI](https://cli.github.com) logged in (`gh auth login`) and [Claude Code](https://claude.com/claude-code). It runs on Linux and macOS.
+
+```bash
+tos chief init       # writes ~/.config/termos/chief.env; then set REPO_DIRS in it
+tos chief check      # what's missing, plus a test notification
+tos chief start      # inside a tos or zellij session, chief joins that session
+```
+
+**Coming from prbot:** stop its poller (`~/prbot/bin/stop`), then `tos chief init --from ~/prbot`. That copies its `config.env` to `~/.config/termos/chief.env`, and its `state.json` and `worktrees.json` to `~/.local/state/termos/chief/`, and overwrites nothing. The commands are now `tos chief start`, `stop`, `check`, `ls`, `cleanup`, `new-job` and `threads`; its own session is named `chief`; and in your own messages `{prbot}/bin/pr-threads {n}` becomes `{chief} threads {n}`.
+
+If prbot ran in its own session, `tos list-sessions` still shows it: `prbot (EXITED - attach to restore)`. It holds prbot's `poller` tab, whose command would start the old poller again. `tos delete-session prbot` forgets it.
+
+| Tab | When | First message to Claude | Where Claude works |
+|---|---|---|---|
+| `rev-N` | your review is requested | "Review PR #N. Wait for me before posting anything to GitHub." | your clone |
+| `rerev-N` | your review is re-requested, or the PR's author replies to your review | "My review was re-requested on PR #N." or "The author replied to my review on PR #N: <links>.", then "Pull the PR and check whether the author's replies and any new commits resolve my review comments…" | your clone |
+| `fix-N` | reviewers comment on **your** PR | "Address the reviewers' comments on my PR #N. You're in its branch's worktree…" | the PR branch's worktree: yours if one exists, otherwise a new one in `.claude/worktrees/<branch>` |
+| `re-N` | you're @mentioned on someone else's PR | "I was mentioned on PR #N: <link>. Draft my reply…" | your clone |
+
+`* rev-N` means Claude has finished its first pass and is waiting for you. `✓ rev-N` means it's about to close.
+
+Each message also ends with: *When I say "close the tab", run tos chief done after everything else I asked for in that message (such as posting) has succeeded.*
+
+## How PRs are found
+
+Every poll runs four GitHub searches, filters what comes back, and turns each PR into at most one job:
+
+```
+every 60s (POLL_SECS)    "since" = last poll − 5 min (LAG_SECS), because search indexes slowly
+│
+├─① search  is:pr is:open review-requested:@me         no time limit: requests open right now
+│     │                                                (includes requests to your teams)
+│     ├─ this request (its timeline event) already handled? ────────────── skip
+│     ├─ you've reviewed (or commented on) this PR before? (a re-request) ─ rerev-N
+│     └─ otherwise ─────────────────────────────────────────────────────── rev-N
+│
+├─② search  is:pr is:open reviewed-by:@me -author:@me updated:>=since
+│         + is:pr is:open commenter:@me -author:@me updated:>=since   reviews posted as plain comments
+│     │  reads comments posted after your latest review (a push alone triggers nothing).
+│     │  "Your latest review" is your newest GitHub review or conversation comment on the PR; its commit
+│     │  comes from the review, or a comment's "Reviewed at: `sha`" line, else the PR's head at that time
+│     ├─ not written by the PR's author? ───────────────────────────────── ignore
+│     ├─ an inline reply in a thread you're not part of? ───────────────── ignore
+│     ├─ already handled? ──────────────────────────────────────────────── ignore
+│     └─ author's new conversation comment, or reply in your thread ────── rerev-N
+│
+├─③ search  is:pr is:open author:@me updated:>=since        your own PRs
+│     │  reads the PR comments, inline code comments and reviews posted since the last poll
+│     ├─ written by you, a bot, or someone in IGNORE_AUTHORS? ──────────── ignore
+│     ├─ an approval with no text? ─────────────────────────────────────── ignore
+│     ├─ already handled? ──────────────────────────────────────────────── ignore
+│     └─ anything else new ─────────────────────────────────────────────── fix-N
+│
+└─④ search  is:pr is:open -author:@me mentions:@me updated:>=since
+          + is:pr is:open -author:@me involves:@me updated:>=since     backstop for missed mentions
+      │  reads the same new comments and reviews, plus the description of a PR opened since then
+      ├─ no @mention of you (GH_USER), or only inside a "> quote"? ─────── ignore
+      ├─ written by you, a bot, or someone in IGNORE_AUTHORS? ──────────── ignore
+      ├─ already handled? ──────────────────────────────────────────────── ignore
+      └─ new @mention ──────────────────────────────────────────────────── re-N
+
+                 │  one job per PR per poll; if several match: rev > rerev > fix > re
+                 │  everything matched is recorded as handled in state.json, so it never fires twice
+                 ▼
+     ┌──────────────────────── queue ───────────────────────┐
+     │  a job for the same PR is already waiting? → merge   │
+     └──────────────────────────┬───────────────────────────┘
+                                ▼  each poll, for each waiting job:
+     repo has no clone in REPO_DIRS ────────────────────────────────────── drop
+     a tab for this PR is already open ─────────────────────────────────── wait (one notification)
+     MAX_JOBS tabs already open ────────────────────────────────────────── wait
+     check again against the PR as it is now:
+        merged or closed (re-N jobs are kept anyway) ───────────────────── drop
+        rev / re-requested rerev: you've reviewed since the request ────── drop
+        author-reply rerev: you've reviewed or commented since ─────────── drop
+        a review, but you'd reviewed this PR before ────────────────────── becomes rerev-N
+                                ▼
+              open a tab: rev-N / rerev-N / fix-N / re-N
+```
+
+## Start / stop
+
+```bash
+tos chief start                  # in a tab of your session: the poller joins it, in a tab of its own
+tos chief start --dry-run        # the same, but the poller only logs what it would open
+tos chief stop                   # stop the poller (open tabs keep running)
+```
+
+Typed in a plain terminal, `tos chief start` uses chief's own session instead, in the background:
+```bash
+tos attach chief             # look in; switch tabs: Ctrl-t then arrows; detach: Ctrl-o d
+tos kill-session chief       # stop everything
+```
+With `MUX=zellij` the session is zellij's: type `zellij` in place of `tos` in these two. The keys are the same.
+
+**Where it runs:** with `MUX=auto` and `SESSION=auto` (the defaults), `tos chief start` joins the session you type it in. The poller's tab and the job tabs open beside your own, and each job tab opens without taking focus from yours: `poller started in tos session 'main' (you're in it)`.
+
+Typed outside any session, it uses chief's own session, `chief`: the one already running, in tos or zellij, or a new one in the background (`outside any session, so chief's own; the only multiplexer installed`). With both installed and no `chief` session running, it asks you to set `MUX`.
+
+- **It remembers where,** in the file `started`, so `tos chief ls` and the rest look there wherever you type them. Run `tos chief start` somewhere else while the poller runs, and it tells you where the poller is and how to move it, instead of starting a second one. To move it, `tos chief stop` first; job tabs still open in the old place keep running there, but chief no longer sees them.
+- **Ending your session ends chief too:** `Ctrl+q` in tos ends the session, the poller and its job tabs. Detaching doesn't. Attaching to an ended session again brings the `poller` tab back, but not the poller: tos puts a shell there with its command typed but not run, and zellij a pane that waits for Enter. Press Enter, or `tos chief start`, which opens a new `poller` tab and closes the old one, or, if a shell runs in it, leaves it open without the name. Only one poller runs at a time: a second one stops at once.
+- **chief never starts, deletes or renames a session of yours.** If the session it joined isn't running any more, commands that need it say so. Its own `chief` session it starts when needed, as before.
+- `MUX=tos` or `MUX=zellij`, and `SESSION=<name>`, pin either one. `SESSION=chief` gives the old behaviour: always chief's own session, in the background. If you're in one multiplexer started inside the other, chief can't tell which is which, and asks you to set `MUX`.
+
+## By hand
+
+```bash
+tos chief new-job review 487
+tos chief new-job rereview 487
+tos chief new-job fix 490
+tos chief new-job reply 'https://github.com/acme/widgets/pull/452#issuecomment-1234567890'
+tos chief check            # what's installed and set up, and a test notification
+tos chief ls               # open chief tabs and anything queued
+tos chief threads 487         # a PR's reviews, code threads (open/resolved) and conversation
+tos chief cleanup --dry-run   # which worktrees have a merged PR and could go
+tos chief cleanup             # remove those worktrees and their local branches
+```
+
+## In a tab
+
+Talk to Claude as usual. When you're happy with the draft, say "post it" or "push it".
+
+chief adds no permission rules of its own beyond allowing read-only commands (`gh pr view`, `gh pr diff`, `tos chief threads`, `chief done`, …). Everything else, posting and pushing included, is decided by the permission mode (`PERMISSION_MODE`) and your own Claude settings. What holds a post back is the first message's "Wait for me before posting anything to GitHub", so ask to see the exact text first if you want to check it.
+
+**Closing the tab.** The tab closes only when you say **"close the tab"**:
+- "post and close the tab" posts first, then closes.
+- "post it up" posts and leaves the tab open.
+- "ignore it and close the tab" closes without posting.
+
+The tab shows `✓ rev-N` and closes after 15 seconds (`CLOSE_GRACE_SECS`). Typing anything in that time keeps it open. `/exit` also closes it, and `claude --resume` in your clone brings back a closed conversation.
+
+**New activity while a tab is open.** If something new happens on that PR, such as a push or a comment, it waits. You get one notification, and a fresh tab opens once the current one closes. Before it opens, it's checked again: if you've already reviewed the latest commit, or the PR has been merged, it's dropped. `tos chief ls` shows what's waiting and why.
+
+**`rev`, `rerev` and `re` tabs work in your actual working copy.** Nothing stops Claude from editing files or switching branches there beyond the permission mode. Your repo's `/review` reads PRs with `git fetch` and `git show`, so it doesn't need to.
+
+**How `fix` tabs pick their folder.** Before Claude starts, chief looks up the PR's source branch (never `main`/`master`, and not a fork):
+
+| Branch situation | What chief does |
+|---|---|
+| already has a worktree, including your main clone if it's on that branch | Claude starts there |
+| exists locally, no worktree | `git worktree add .claude/worktrees/<branch>` |
+| only on GitHub | fetches it and adds a worktree that tracks `origin/<branch>`, so a plain `git push` works |
+
+If the worktree is clean and behind GitHub, it's fast-forwarded. If it has uncommitted changes, unpushed commits or has diverged, chief leaves it alone and tells Claude in the first message.
+
+In fix tabs Claude edits, runs checks and commits without asking. The message tells it to wait for you before pushing or posting.
+
+## Cleanup after merge
+
+Each poll, chief checks the worktrees fix tabs have used. Once the PR is **merged**, it removes the worktree and the local branch, but only if:
+- the branch has no commits after what was merged
+- there are no uncommitted changes or untracked files
+- no chief tab is open for it, and nothing (a shell, a Claude session) is running inside it
+- it isn't your main clone
+
+If a check fails, it keeps everything and notifies you once with the reason.
+
+Your repo squash-merges, so chief checks that a PR merged on GitHub; git alone can't tell. It never deletes the branch on GitHub, and does nothing for a PR that was closed without merging.
+
+`tos chief cleanup` applies the same checks to **every** worktree in your clone, including ones you made yourself. Run it with `--dry-run` first.
+
+## The issue queue
+
+chief can also work through your own list of tasks, one at a time. It is off until you set `ISSUES_DIR` in
+`chief.env` to a folder, such as `~/tos-issues`.
+
+An issue is one Markdown file, and the folder it is in is its state:
+
+```
+~/tos-issues/
+  CLAUDE.md   how to write an issue, for the Claude you start in this folder
+  todo/       waiting; the first file by name is next
+  doing/      being solved in a tab of its own; at most one file
+  done/       its tab was closed
+```
+
+The poller makes these folders, and the `CLAUDE.md`, the first time it starts with `ISSUES_DIR` set. An issue
+names the folder Claude should work in, between two `---` lines at the top:
+
+```markdown
+---
+repo: ~/src/widgets
+---
+# The export button does nothing
+
+Clicking Export on the reports page does nothing. It should download the table as a CSV file.
+```
+
+**Following one issue.** You open a tab in `~/tos-issues`, start `tos claude` there, and say "in widgets, the
+export button does nothing". That Claude reads the folder's `CLAUDE.md` and writes
+`todo/2026-12-27-1530-widgets-export-button.md`. From there:
+
+```
+ ┌──────────────────────┐ 1. writes todo/…-widgets-export-button.md  ┌───────────────────────────┐
+ │ your tab: tos claude │ ─────────────────────────────────────────▶ │ ~/tos-issues              │
+ │ in ~/tos-issues      │                                            │  todo/   doing/   done/   │
+ └──────────────────────┘                                            └───────────────────────────┘
+                                                                       ▲ 2. every 5 s: lists todo/ and doing/;
+                                                                       │    moves the file to doing/
+                                                                       │ 5. the tab is gone: moves it to done/
+ ┌─────────────────────────────┐ 3. new-tab -n iss-widgets-export-button  ┌──────────────────────┐
+ │ tab iss-widgets-export-…:   │ ◀─────────────────────────────────────── │ poller tab:          │
+ │ tos claude, in ~/src/widgets│                                          │ tos chief poll       │
+ └─────────────────────────────┘ ───────────────────────────────────────▶ └──────────────────────┘
+                                  4. list-tabs no longer has the tab
+```
+
+1. Your Claude writes the file in `todo/`.
+2. Within 5 seconds (`ISSUE_POLL_SECS`) the poller sees it. Nothing is in `doing/`, so it moves the file there.
+3. It opens the tab `iss-widgets-export-button` in `~/src/widgets`, without taking focus from your tab, and
+   starts `tos claude` there with: *Solve the issue in
+   ~/tos-issues/doing/2026-12-27-1530-widgets-export-button.md. When you have finished, add a "## Result" section
+   to that file saying what you changed. Wait for me before pushing or posting anything.* That Claude works in
+   widgets, with widgets' own `CLAUDE.md`, and may also read and write `~/tos-issues`
+   (`claude --add-dir ~/tos-issues`).
+4. When Claude has finished its first pass, the tab becomes `* iss-widgets-export-button` and you get a
+   notification. You look, ask for more, and when you're satisfied you close the tab: say "close the tab", or
+   close it yourself.
+5. The poller sees that the tab is gone, moves the file to `done/`, and starts the next file in `todo/`.
+
+**One at a time.** While a file is in `doing/`, nothing else starts, however many wait in `todo/`. Issue tabs
+don't count toward `MAX_JOBS`: PR tabs open beside them as before.
+
+**The order** is by file name, and names start with the date and time, so the oldest goes first. To put one
+first, rename it so that it sorts first, for example with `0-` in front.
+
+| The poller sees | It does |
+|---|---|
+| a file in `todo/`, nothing in `doing/` | moves the first file to `doing/` and opens its tab |
+| … but that file changed less than 3 seconds ago | waits: it may still be being written |
+| … but it has no `repo:` line, or that folder doesn't exist | leaves it in `todo/`, tells you once, and takes the next file |
+| a file in `doing/`, and its tab open | nothing |
+| a file in `doing/`, and its tab gone | moves it to `done/` |
+| a file in `doing/`, and no tab since the poller started | moves it back to `todo/`, so it starts again in a fresh Claude |
+| a file in `doing/`, and the session can't list its tabs | nothing: a failed call never counts as a closed tab |
+
+- **Closing the tab is what says "done",** however it closes: "close the tab", `Ctrl+t x`, or Claude exiting.
+  If the issue isn't solved, move its file from `done/` back to `todo/` and add what is missing.
+- **The session ending isn't "done".** `Ctrl+q`, or the machine restarting, leaves the file in `doing/` with no
+  tab. The next poller moves it back to `todo/` and starts it again. The new Claude has the file, with any
+  `## Result` the last one wrote, and the repository as the last one left it, but not the conversation.
+- **To cancel a waiting issue,** delete its file from `todo/`. To stop the one being solved, close its tab, then
+  move the file out of `done/` if you don't want it there.
+- **GitHub isn't involved.** The queue keeps moving while GitHub can't be reached, and works with `REPO_DIRS`
+  empty: `repo:` is any folder, a git repository or not.
+- **The docs pane works in an issue's tab,** as in any `tos claude`: a Markdown file that Claude writes in the
+  folder it works in opens beside it. The issue's own file is outside that folder, so it doesn't. With
+  `MUX=zellij` the tab starts plain `claude`.
+- `tos chief ls` lists the issue being solved and the ones waiting. `tos chief check` shows the folder and its
+  counts.
+
+The first message is `MESSAGE_ISSUE` (see below); `{file}` is the issue's file and `{title}` its heading.
+
+## Changing the first messages
+
+Each kind of tab starts Claude with one message. Yours can replace any of them in `chief.env`, one line each:
+
+```bash
+MESSAGE_REVIEW=Review PR #{n} with /review, and wait for me before posting anything to GitHub.
+```
+
+For PR 487 that tab starts with "Review PR #487 with /review, and wait for me before posting anything to GitHub.", followed by the sentence chief always adds: *When I say "close the tab", run tos chief done …*. That sentence can't be replaced, because closing the tab depends on it.
+
+| Setting | Kind of tab | Placeholders that mean something there |
+|---|---|---|
+| `MESSAGE_REVIEW` | `rev-N` | `{n}`, `{chief}` |
+| `MESSAGE_REREVIEW` | `rerev-N` | `{n}`, `{intro}` (why the tab opened), `{sha}` (the commit your last review was on), `{chief}` |
+| `MESSAGE_FIX` | `fix-N` | `{n}`, `{note}` (the worktree's state, often empty), `{chief}` |
+| `MESSAGE_REPLY` | `re-N` | `{n}`, `{url}` (the comment you were mentioned in), `{chief}` |
+| `MESSAGE_ISSUE` | `iss-NAME` | `{file}` (the issue's file, with its folders), `{title}` (its first heading), `{chief}` |
+
+`{chief}` is this command, `tos chief`, for `{chief} threads {n}`. Write `{{` and `}}` for braces. The defaults are in `chief.env`, as comments. A message chief can't fill in is shown in its tab instead of starting Claude.
+
+`tos update` never touches `chief.env`, so your messages stay as you wrote them.
+
+## Settings (`~/.config/termos/chief.env`)
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `MUX` | `auto` | `auto`, `tos` or `zellij`: which one holds the tabs (see "Where it runs" above) |
+| `SESSION` | `auto` | `auto`, or a session's name (`ZELLIJ_SESSION` is still read, its old name) |
+| `GH_USER` | (asked from GitHub) | your login, whose requests, PRs and @mentions count |
+| `REPO_DIRS` | (empty), e.g. `acme/widgets=~/src/widgets` | your clone for each repo; repos not listed are skipped |
+| `PERMISSION_MODE` | `auto` | `auto` or `manual`; the bypass modes are refused |
+| `MAX_JOBS` | `3` | most tabs open at once; the rest wait |
+| `CLOSE_GRACE_SECS` | `15` | delay after "close the tab"; typing cancels it |
+| `POLL_SECS` / `LAG_SECS` | `60` / `300` | poll interval, and how far back each poll re-checks |
+| `IGNORE_AUTHORS` | `Copilot` | logins to ignore; bot accounts are always ignored |
+| `CLAUDE_EFFORT` | `medium` | effort for chief tabs only (`claude --effort`); Claude elsewhere keeps your default |
+| `CLAUDE_MODEL`, `NTFY_TOPIC` | (empty) | optional model; optional phone notifications via ntfy.sh |
+| `ISSUES_DIR` | (empty: off) | the issue queue's folder, such as `~/tos-issues` (see "The issue queue") |
+| `ISSUE_POLL_SECS` | `5` | seconds between looks at the issue queue |
+| `MESSAGE_REVIEW`, `MESSAGE_REREVIEW`, `MESSAGE_FIX`, `MESSAGE_REPLY`, `MESSAGE_ISSUE` | (chief's own) | see "Changing the first messages" |
+
+## Notes
+
+- **GitHub access:** chief reads GitHub with your `gh` login, via search (fine-grained tokens can't use the notifications API). The token needs Contents: Read and Pull requests: Read and write.
+- **First run:** pending review requests open at once. Comments and mentions count from when the poller first starts. `state.json` remembers what has been handled.
+- **One tab per PR:** if a tab for that PR is already open, new activity waits until it closes.
+- **Desktop notifications:** `notify-send` on Linux, `osascript` on macOS. macOS may ask once whether to allow them.
+- **Before cleanup removes a worktree,** it checks that nothing is running inside it: through `/proc` on Linux, `lsof` on macOS. If it can't tell, it keeps the worktree and says why.
+- **Tests:** `python3 -m unittest discover -s crates/tos/chief/tests -v`, from the repository. They use a copy of the script and throwaway sessions, so your settings, state and sessions are never touched. The tos and zellij rounds are skipped when that program isn't installed.
+- **Files,** in `~/.local/state/termos/chief/`:
+  - `chief.log`: the log
+  - `state.json`: what's been handled, and the PR jobs waiting for a tab (the issue queue's state is its folders)
+  - `worktrees.json`: worktrees fix tabs used
+  - `started`: where `tos chief start` put the poller (multiplexer and session), for `auto`
+  - `poller.lock`: held while the poller runs, so a second one stops at once
+  - `cache/claude-settings.json`: the generated tab settings (hooks and read-only allows)
+  - `cache/claude-settings-issue.json`: the same for an issue's tab, plus the docs pane's hook, because Claude
+    Code uses only the last settings file it is given, and this one comes after `tos claude`'s own

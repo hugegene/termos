@@ -1,0 +1,1040 @@
+"""Tests for tos chief (crates/tos/chief/chief.py). Run them from the repository's top folder:
+
+    python3 -m unittest discover -s crates/tos/chief/tests -v
+
+They work on a copy of chief.py in a temporary folder, with its own chief.env beside it (how it runs without
+`tos chief`), so they never touch yours, your
+state or your sessions: tos and zellij are pointed at throwaway socket folders and a throwaway HOME for the whole
+run. The multiplexer tests start throwaway sessions there, and are skipped when that program isn't installed.
+Nothing reaches GitHub, and a stub stands in for Claude.
+"""
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# The variables a tos or zellij pane has. MUX=auto and SESSION=auto read them, and these tests may themselves run
+# inside a pane, so they're cleared for the whole run. A test that wants them sets them.
+PANE_VARS = ("TOS_PANE_ID", "TOS_SESSION", "ZELLIJ_PANE_ID", "ZELLIJ_SESSION_NAME", "ZELLIJ")
+_saved = {}
+
+
+def setUpModule():
+    """Clears the pane variables, and points tos and zellij at throwaway folders, so no test can see or change your
+    sessions. (chief looks for a running "chief" session in both.) Socket paths must stay short, so they go
+    straight under /tmp."""
+    home = tempfile.mkdtemp()
+    isolated = {"HOME": home, "TOS_STATE_DIR": os.path.join(home, "tos-state"),
+                "TOS_SOCKET_DIR": f"/tmp/chf-{os.getpid()}-t", "ZELLIJ_SOCKET_DIR": f"/tmp/chf-{os.getpid()}-z"}
+    for k in (*PANE_VARS, *isolated):
+        _saved[k] = os.environ.get(k)
+        os.environ.pop(k, None)
+    os.environ.update(isolated)
+
+
+def tearDownModule():
+    for k in ("HOME", "TOS_SOCKET_DIR", "ZELLIJ_SOCKET_DIR"):
+        shutil.rmtree(os.environ[k] if k != "HOME" else os.environ["HOME"], True)
+    for k, v in _saved.items():
+        restore_env(k, v)
+
+
+def pane_of(name, session="outer"):
+    """The variables a pane of `name` (tos or zellij) has, in `session`."""
+    return {"tos": {"TOS_PANE_ID": "3", "TOS_SESSION": session},
+            "zellij": {"ZELLIJ_PANE_ID": "3", "ZELLIJ_SESSION_NAME": session, "ZELLIJ": "0"}}[name]
+
+
+def make_copy(tmp, config):
+    """A copy of chief in tmp/chief, with `config` as its chief.env. Returns its folder."""
+    root = os.path.join(tmp, "chief")
+    os.makedirs(root)
+    for name in ("chief.py", "config.example.env", "issues-CLAUDE.md"):
+        shutil.copy(os.path.join(REPO, name), root)
+    write_config(root, config)
+    return root
+
+
+def write_config(root, config):
+    with open(os.path.join(root, "chief.env"), "w") as f:
+        f.write("".join(f"{k}={v}\n" for k, v in config.items()))
+
+
+def load(root):
+    """The copy's chief.py as a new module. It reads its chief.env as it's imported."""
+    spec = importlib.util.spec_from_file_location(f"chief_{len(sys.modules)}", os.path.join(root, "chief.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def wait_for(check, secs=10.0):
+    end = time.time() + secs
+    while time.time() < end:
+        result = check()
+        if result:
+            return result
+        time.sleep(0.1)
+    return check()
+
+
+class Config(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def module(self, **config):
+        return load(make_copy(self.tmp, config))
+
+    def test_defaults(self):
+        m = self.module()
+        self.assertEqual((m.MUX_SETTING, m.SESSION_SETTING), ("auto", "auto"))
+
+    def test_zellij_and_the_old_session_setting(self):
+        m = self.module(MUX="zellij", ZELLIJ_SESSION="old")
+        self.assertEqual((m.MUX, m.SESSION, m.SESSION_VAR), ("zellij", "old", "ZELLIJ_SESSION_NAME"))
+        shutil.rmtree(os.path.join(self.tmp, "chief"))
+        self.assertEqual(self.module(MUX="zellij", SESSION="new", ZELLIJ_SESSION="old").SESSION, "new")
+
+    def test_an_unknown_mux_stops_with_a_message(self):
+        root = make_copy(self.tmp, {"MUX": "screen"})
+        r = subprocess.run([sys.executable, os.path.join(root, "chief.py"), "ls"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("MUX=screen in chief.env; use auto, tos or zellij", r.stderr)
+
+    def test_one_pair_of_quotes_is_removed(self):
+        m = self.module(MESSAGE_REVIEW='"Review #{n} "carefully""', CLAUDE_MODEL="it's")
+        self.assertEqual(m.CFG["MESSAGE_REVIEW"], 'Review #{n} "carefully"')
+        self.assertEqual(m.CFG["CLAUDE_MODEL"], "it's")
+
+
+class Messages(unittest.TestCase):
+    FIELDS = dict(n=487, chief="/p", sha="abc", url="https://x", note="", intro="Hi.")
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def module(self, **config):
+        return load(make_copy(self.tmp, config))
+
+    def test_the_default_message_and_the_close_sentence(self):
+        m = self.module()
+        msg = m.first_message("review", self.FIELDS)
+        self.assertTrue(msg.startswith("Review PR #487. "), msg)
+        self.assertIn(f'When I say "close the tab", run {m.CHIEF} done after', msg)
+
+    def test_config_replaces_a_message_but_not_the_close_sentence(self):
+        m = self.module(MESSAGE_REVIEW="Look at #{n} with {{care}}.")
+        msg = m.first_message("review", self.FIELDS)
+        self.assertTrue(msg.startswith("Look at #487 with {care}. When I say \"close the tab\""), msg)
+        self.assertTrue(m.first_message("fix", self.FIELDS).startswith("Address the reviewers' comments"))
+
+    def test_the_example_config_shows_each_default_message(self):
+        m = self.module()
+        with open(os.path.join(REPO, "config.example.env")) as f:
+            example = f.read()
+        for kind, msg in m.MESSAGES.items():
+            self.assertIn(f"# {msg}\nMESSAGE_{kind.upper()}=\n", example, kind)
+
+    def test_an_unknown_placeholder_is_explained(self):
+        m = self.module(MESSAGE_FIX="Fix {number}")
+        with self.assertRaises(m.ChiefError) as e:
+            m.first_message("fix", self.FIELDS)
+        self.assertIn("MESSAGE_FIX in chief.env", str(e.exception))
+        self.assertIn("{n}", str(e.exception))
+
+    def test_an_unclosed_brace_is_explained(self):
+        m = self.module(MESSAGE_FIX="Fix {n")
+        with self.assertRaises(m.ChiefError):
+            m.first_message("fix", self.FIELDS)
+
+
+class Notifications(unittest.TestCase):
+    def test_macos_uses_osascript_with_the_texts_as_arguments(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        m = load(make_copy(tmp, {}))
+        platform = sys.platform
+        try:
+            sys.platform = "darwin"
+            cmd = m.desktop_notification('a "quoted" title', "body")
+        finally:
+            sys.platform = platform
+        self.assertEqual(cmd[0], "osascript")
+        self.assertEqual(cmd[-2:], ['a "quoted" title', "body"])
+        self.assertNotIn("quoted", " ".join(cmd[1:-2]))
+        self.assertEqual(m.desktop_notification("t", "b")[:1], ["notify-send"] if platform != "darwin" else ["osascript"])
+
+
+class ProcessCheck(unittest.TestCase):
+    """The check before cleanup removes a worktree: is anything running inside it?"""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.m = load(make_copy(self.tmp, {}))
+        self.inside = os.path.join(self.tmp, "worktree", "sub")
+        self.outside = os.path.join(self.tmp, "elsewhere")
+        os.makedirs(self.inside)
+        os.makedirs(self.outside)
+        self.proc = subprocess.Popen(["sleep", "60"], cwd=self.inside)
+        self.addCleanup(self.proc.wait)
+        self.addCleanup(self.proc.kill)
+
+    def check(self, method):
+        self.assertIs(self.m.processes_inside(os.path.join(self.tmp, "worktree"), method), True)
+        self.assertIs(self.m.processes_inside(self.outside, method), False)
+
+    @unittest.skipUnless(os.path.isdir("/proc/self"), "no /proc")
+    def test_proc(self):
+        self.check("proc")
+
+    @unittest.skipUnless(shutil.which("lsof"), "lsof isn't installed")
+    def test_lsof(self):
+        self.check("lsof")
+
+    def test_no_way_to_tell(self):
+        self.assertIsNone(self.m.processes_inside(self.outside, "none"))
+
+
+class TosVersion(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.bin = os.path.join(self.tmp, "fakebin")
+        os.makedirs(self.bin)
+        path = os.environ["PATH"]
+        os.environ["PATH"] = self.bin + os.pathsep + path
+        self.addCleanup(os.environ.__setitem__, "PATH", path)
+        self.m = load(make_copy(self.tmp, {"MUX": "tos"}))
+
+    def fake_tos(self, version):
+        with open(os.path.join(self.bin, "tos"), "w") as f:
+            f.write(f"#!/bin/sh\necho '{version}'\n")
+        os.chmod(os.path.join(self.bin, "tos"), 0o755)
+
+    def test_api_2_is_enough(self):
+        self.fake_tos("tos 0.3.1 (extension API 2)")
+        self.assertIsNone(self.m.mux_problem())
+
+    def test_older_tos_says_to_update(self):
+        self.fake_tos("tb 0.1.1 (extension API 1)")
+        self.assertIn("Run: tos update", self.m.mux_problem())
+
+
+class Where(unittest.TestCase):
+    """MUX=auto and SESSION=auto: where chief works, and how it says it chose. tos and zellij are stand-ins that
+    write down their arguments, and list a running "chief" session when told to."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def module(self, installed=("tos", "zellij"), running=(), panes=(), started=None, **config):
+        self.bin = tempfile.mkdtemp(dir=self.tmp)
+        for name in installed:
+            listed = "printf 'chief [1 tabs, 0 attached]\\n'" if name in running else "true"
+            with open(os.path.join(self.bin, name), "w") as f:
+                f.write(f'#!/bin/sh\necho "$@" >> "{self.bin}/{name}.log"\n'
+                        f'if [ "$1" = list-sessions ]; then {listed}; fi\nexit 0\n')
+            os.chmod(os.path.join(self.bin, name), 0o755)
+        self.root = make_copy(tempfile.mkdtemp(dir=self.tmp), dict({"MUX": "auto", "SESSION": "auto"}, **config))
+        if started:
+            with open(os.path.join(self.root, "started"), "w") as f:
+                f.write(started)
+        self.env = {"PATH": self.bin}
+        for name in panes:
+            self.env.update(pane_of(name))
+        with env_set(self.env):
+            return load(self.root)
+
+    def where(self, m):
+        return m.MUX, m.SESSION, m.OWNED, m.WHY
+
+    def test_your_pane_gives_the_multiplexer_and_the_session(self):
+        for name in ("tos", "zellij"):
+            self.assertEqual(self.where(self.module(panes=[name])), (name, "outer", False, "you're in it"))
+
+    def test_outside_any_session_chiefs_own_where_it_runs(self):
+        self.assertEqual(self.where(self.module(running=["zellij"])),
+                         ("zellij", "chief", True, "outside any session, so chief's own; its session is running in zellij"))
+
+    def test_outside_with_none_running_the_only_one_installed(self):
+        expected = ("tos", "chief", True, "outside any session, so chief's own; the only multiplexer installed")
+        self.assertEqual(self.where(self.module(installed=["tos"])), expected)
+        # Inside both (one started inside the other) can't be told apart, so it counts as outside.
+        self.assertEqual(self.where(self.module(installed=["tos"], panes=["tos", "zellij"])), expected)
+
+    def test_when_it_cant_tell_it_says_so(self):
+        m = self.module()  # both installed, no chief session running, outside any session
+        self.assertIsNone(m.MUX)
+        r = subprocess.run([sys.executable, os.path.join(self.root, "chief.py"), "ls"], capture_output=True,
+                           text=True, env=dict(os.environ, **self.env))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("can't tell whether to use tos or zellij", r.stderr)
+
+    def test_where_start_put_it_beats_the_pane(self):
+        m = self.module(panes=["tos"], started="zellij\nmain\n")
+        self.assertEqual(self.where(m), ("zellij", "main", False, "where start put it"))
+        # A file from before sessions were remembered: chief's own session.
+        m = self.module(started="zellij\n")
+        self.assertEqual(self.where(m), ("zellij", "chief", True, "where start put it"))
+
+    def test_settings_always_win(self):
+        m = self.module(MUX="tos", SESSION="work", panes=["zellij"], started="zellij\nmain\n")
+        self.assertEqual(self.where(m), ("tos", "work", True, "MUX=tos in chief.env; SESSION=work in chief.env"))
+        m = self.module(SESSION="chief", panes=["zellij"])
+        self.assertEqual(self.where(m), ("zellij", "chief", True, "you're in a zellij pane; SESSION=chief in chief.env"))
+
+    def test_your_session_is_never_started_or_deleted(self):
+        m = self.module(started="tos\nmain\n")  # main isn't running: the stand-in lists nothing
+        with env_set(self.env):
+            with self.assertRaises(RuntimeError) as e:
+                m.ensure_session()
+        self.assertIn("chief doesn't start or delete your own sessions", str(e.exception))
+        with open(os.path.join(self.bin, "tos.log")) as f:
+            self.assertEqual(set(f.read().split()), {"list-sessions", "-n"})
+
+
+def env_set(values):
+    """Sets these environment variables for a `with` block."""
+    import contextlib
+
+    @contextlib.contextmanager
+    def block():
+        saved = {k: os.environ.get(k) for k in values}
+        os.environ.update(values)
+        try:
+            yield
+        finally:
+            for k, v in saved.items():
+                restore_env(k, v)
+    return block()
+
+
+class Check(unittest.TestCase):
+    """`tos chief check`, with stand-ins for gh, tos, claude and the notification program."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.bin = os.path.join(self.tmp, "fakebin")
+        os.makedirs(self.bin)
+        self.sent = os.path.join(self.tmp, "notified")
+        notifier = "osascript" if sys.platform == "darwin" else "notify-send"
+        for name, body in (("gh", "echo fake-token"), ("tos", "echo 'tos 0.3.1 (extension API 2)'"),
+                           ("claude", "true"), (notifier, f'echo "$@" > "{self.sent}"')):
+            self.fake(name, body)
+        clone = os.path.join(self.tmp, "widgets")
+        os.makedirs(os.path.join(clone, ".git"))
+        self.root = make_copy(self.tmp, {"MUX": "tos", "GH_USER": "tester",
+                                         "REPO_DIRS": f"acme/widgets={clone},acme/gone=/nowhere"})
+
+    def fake(self, name, body):
+        with open(os.path.join(self.bin, name), "w") as f:
+            f.write(f"#!/bin/sh\n{body}\n")
+        os.chmod(os.path.join(self.bin, name), 0o755)
+
+    def check(self):
+        env = dict(os.environ, PATH=self.bin + os.pathsep + "/usr/bin:/bin")
+        return subprocess.run([sys.executable, os.path.join(self.root, "chief.py"), "check"], capture_output=True,
+                              text=True, env=env)
+
+    def test_it_says_what_works_and_what_doesnt(self):
+        r = self.check()
+        self.assertEqual(r.returncode, 1, r.stdout)  # acme/gone has no clone
+        out = r.stdout
+        self.assertIn("ok  multiplexer: tos, session 'chief' (tos 0.3.1 (extension API 2))", out)
+        self.assertIn("ok  gh: logged in; watching for @tester", out)
+        self.assertIn("ok  REPO_DIRS acme/widgets:", out)
+        self.assertIn("NO  REPO_DIRS acme/gone: /nowhere isn't a git clone", out)
+        self.assertIn("ok  notifications: sent one with", out)
+        with open(self.sent) as f:
+            self.assertIn("tos chief: test notification", f.read())
+
+    def test_an_old_tos_and_no_claude(self):
+        self.fake("tos", "echo 'tb 0.1.1 (extension API 1)'")
+        os.remove(os.path.join(self.bin, "claude"))
+        out = self.check().stdout
+        self.assertIn("NO  multiplexer: chief needs tos with extension API 2 or later", out)
+        if not shutil.which("claude", path="/usr/bin:/bin"):  # a system-wide claude would be found anyway
+            self.assertIn("NO  claude: not installed", out)
+
+
+class StartedByTos(unittest.TestCase):
+    """How `tos chief` runs it: from tos's data folder, told where tos, your settings and the state are."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        root = make_copy(self.tmp, {"MUX": "zellij"})  # beside the script: not read
+        config = os.path.join(self.tmp, "config", "chief.env")
+        self.state = os.path.join(self.tmp, "state", "chief")
+        os.makedirs(os.path.dirname(config))
+        with open(config, "w") as f:
+            f.write("MUX=tos\nSESSION=work\n")
+        with env_set({"TOS_CHIEF_TOS": "/opt/t os/tos", "TOS_CHIEF_CONFIG": config, "TOS_CHIEF_STATE": self.state}):
+            self.m = load(root)
+
+    def test_settings_and_state_are_where_tos_says(self):
+        m = self.m
+        self.assertEqual((m.MUX, m.SESSION), ("tos", "work"))
+        self.assertEqual(m.WHY, "MUX=tos in chief.env; SESSION=work in chief.env")
+        for path in (m.STATE_FILE, m.LOG_FILE, m.STARTED_FILE, m.POLL_LOCK, m.WORKTREES_FILE, m.CACHE):
+            self.assertEqual(os.path.dirname(path), self.state, path)
+        self.assertTrue(os.path.isdir(self.state))
+
+    def test_others_are_told_to_run_tos_chief(self):
+        m = self.m
+        self.assertEqual(m.SELF, ["/opt/t os/tos", "chief"])
+        self.assertEqual(m.mux_program("tos"), "/opt/t os/tos")  # the tos that started it, on PATH or not
+        msg = m.first_message("rereview", dict(Messages.FIELDS, chief=m.CHIEF))
+        self.assertIn("threads: tos chief threads 487", msg)
+        self.assertIn('When I say "close the tab", run tos chief done after', msg)
+        with open(m.settings_file()) as f:
+            settings = json.load(f)
+        self.assertEqual(settings["hooks"]["Stop"][0]["hooks"][0]["command"], "'/opt/t os/tos' chief hook stop")
+        self.assertIn("Bash(tos chief done:*)", settings["permissions"]["allow"])
+        self.assertIn("Bash(tos chief threads:*)", settings["permissions"]["allow"])
+
+
+class Init(unittest.TestCase):
+    """`tos chief init`: your settings file from the example, and a prbot folder's settings and state brought over."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.root = make_copy(self.tmp, {})
+        self.config = os.path.join(self.root, "chief.env")
+        os.remove(self.config)
+
+    def init(self, *args):
+        return subprocess.run([sys.executable, os.path.join(self.root, "chief.py"), "init", *args],
+                              capture_output=True, text=True)
+
+    def old_folder(self):
+        old = os.path.join(self.tmp, "prbot")
+        os.makedirs(old)
+        for name, text in (("prbot.py", ""), ("config.env", "MUX=zellij\nMESSAGE_FIX=See {prbot}/bin/pr-threads {n}\n"),
+                           ("state.json", '{"queue": []}'), ("poller.lock", "")):
+            with open(os.path.join(old, name), "w") as f:
+                f.write(text)
+        return old
+
+    def test_it_writes_the_example_once(self):
+        r = self.init()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(self.config) as f, open(os.path.join(REPO, "config.example.env")) as example:
+            self.assertEqual(f.read(), example.read())
+        # Written is said once, and the one setting it can't work without is asked for.
+        self.assertEqual(r.stdout.count(self.config + " (from "), 1, r.stdout)
+        self.assertNotIn("kept", r.stdout)
+        self.assertIn(f"Your settings are in {self.config}. Set REPO_DIRS there, then: ", r.stdout)
+        with open(self.config, "a") as f:
+            f.write("GH_USER=me\nREPO_DIRS=acme/widgets=~/src/widgets\n")
+        again = self.init().stdout
+        self.assertIn(f"kept   {self.config} (already there)", again)
+        self.assertIn(f"Your settings are in {self.config}. Next: ", again)  # REPO_DIRS is set: nothing to ask for
+        with open(self.config) as f:
+            self.assertIn("GH_USER=me\n", f.read())
+
+    def test_from_brings_a_prbot_folder_over(self):
+        r = self.init("--from", self.old_folder())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(self.config) as f:
+            self.assertTrue(f.read().startswith("MUX=zellij\n"))
+        with open(os.path.join(self.root, "state.json")) as f:
+            self.assertEqual(f.read(), '{"queue": []}')
+        self.assertFalse(os.path.exists(os.path.join(self.root, "worktrees.json")))  # prbot had none
+        self.assertIn("uses {prbot}. Write {chief} threads {n} where it says {prbot}/bin/pr-threads {n}", r.stdout)
+        # The settings file was written from prbot's: that's said, and not followed by "kept ... (already there)".
+        self.assertIn(f"wrote  {self.config} (from ", r.stdout)
+        self.assertNotIn("kept", r.stdout)
+        self.assertIn("Set REPO_DIRS there", r.stdout)  # this prbot folder's settings have none
+
+    def test_from_settings_with_repo_dirs_ask_for_nothing(self):
+        old = self.old_folder()
+        with open(os.path.join(old, "config.env"), "a") as f:
+            f.write("REPO_DIRS=acme/widgets=~/src/widgets\n")
+        out = self.init("--from", old).stdout
+        self.assertNotIn("Set REPO_DIRS", out)
+        self.assertIn(f"Your settings are in {self.config}. Next: ", out)
+
+    def test_from_refuses_while_prbots_poller_runs(self):
+        import fcntl
+        old = self.old_folder()
+        with open(os.path.join(old, "poller.lock")) as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            r = self.init("--from", old)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("prbot's poller is still running", r.stderr)
+        self.assertFalse(os.path.exists(self.config))
+
+    def test_from_a_folder_that_isnt_prbot(self):
+        r = self.init("--from", self.tmp)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("isn't a prbot folder", r.stderr)
+
+
+class Issues(unittest.TestCase):
+    """The issue queue: Markdown files that go from todo to doing to done. The session's tab list and the opening of
+    a tab are stand-ins here; MuxSession.test_an_issue_round uses real ones."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.queue = os.path.join(self.tmp, "queue")
+        self.work = os.path.join(self.tmp, "work")
+        os.makedirs(self.work)
+        self.m = load(make_copy(self.tmp, {"MUX": "tos", "SESSION": "s", "ISSUES_DIR": self.queue}))
+        self.m.ensure_issue_dirs()
+        self.tabs = [{"name": "poller"}]  # what the session lists; None when it can't be listed
+        self.opened, self.logged, self.notified = [], [], []
+        self.m.tabs_or_none = lambda: self.tabs
+        self.m.spawn_issue = self.spawn
+        self.m.log = self.logged.append
+        self.m.notify = lambda title, body="": self.notified.append(title)
+        self.memo = {}
+
+    def spawn(self, path):
+        self.opened.append(path)
+        self.tabs.append({"name": self.m.issue_tab_name(path)})
+
+    def issue(self, name, text=None, age=60, state="todo"):
+        """Writes an issue file, last changed `age` seconds ago."""
+        path = os.path.join(self.queue, state, name)
+        with open(path, "w") as f:
+            f.write(text if text is not None else f"---\nrepo: {self.work}\n---\n# Fix the thing\n\nIt is broken.\n")
+        old = time.time() - age
+        os.utime(path, (old, old))
+        return path
+
+    def files(self, state):
+        return sorted(os.listdir(os.path.join(self.queue, state)))
+
+    def step(self):
+        self.m.issues_step(self.memo)
+
+    def close_tabs(self):
+        self.tabs[:] = [{"name": "poller"}]
+
+    def test_the_folders_and_the_guide_are_made_once(self):
+        for state in ("todo", "doing", "done"):
+            self.assertTrue(os.path.isdir(os.path.join(self.queue, state)))
+        guide = os.path.join(self.queue, "CLAUDE.md")
+        with open(guide) as f, open(os.path.join(REPO, "issues-CLAUDE.md")) as ours:
+            self.assertEqual(f.read(), ours.read())
+        with open(guide, "w") as f:
+            f.write("mine\n")
+        self.m.ensure_issue_dirs()
+        with open(guide) as f:
+            self.assertEqual(f.read(), "mine\n")
+
+    def test_reading_an_issue(self):
+        m = self.m
+        self.assertEqual(m.read_issue(self.issue("a.md")), (self.work, "Fix the thing"))
+        home = os.path.join(os.environ["HOME"], "proj")
+        os.makedirs(home, exist_ok=True)
+        quoted = self.issue("b.md", '---\nother: 1\nRepo: "~/proj"\n---\nNo heading here.\n')
+        self.assertEqual(m.read_issue(quoted), (home, "b"))  # ~ is your home; no heading: the file's name
+        for text, why in (("# No top\n", "no `repo:` line"), ("---\nrepo: /nowhere/at/all\n---\n", "isn't a folder"),
+                          (f"---\nrepo: {self.work}\n# Never closed\n", "no `repo:` line")):
+            with self.assertRaises(m.ChiefError) as e:
+                m.read_issue(self.issue("c.md", text))
+            self.assertIn(why, str(e.exception))
+
+    def test_the_tab_is_named_after_the_file(self):
+        name = self.m.issue_tab_name
+        self.assertEqual(name("/q/todo/2026-12-27-1530-termos-docs-width.md"), "iss-termos-docs-width")
+        self.assertEqual(name("/q/todo/0-do this first.md"), "iss-do-this-first")
+        self.assertEqual(name("/q/todo/2026-12-27-a-very-long-name-that-goes-on-and-on.md"), "iss-a-very-long-name-that-go")
+        self.assertEqual(name("/q/todo/2026-12-27.md"), "iss-issue")
+        for tab in ("iss-termos-docs-width", "rev-12"):
+            self.assertTrue(self.m.is_chief_tab(tab), tab)  # done and the hooks work in both
+        self.assertFalse(self.m.is_chief_tab("notes"))
+
+    def test_the_log_names_the_folder_as_you_write_it(self):
+        home = os.path.expanduser("~")
+        tilde = self.m.tilde
+        self.assertEqual(tilde(os.path.join(home, "tos-issues")), "~/tos-issues")
+        self.assertEqual(tilde(home), "~")
+        self.assertEqual(tilde("/elsewhere/tos-issues"), "/elsewhere/tos-issues")
+        self.assertEqual(tilde(home + "-other/x"), home + "-other/x")  # a folder whose name only starts like home
+
+    def test_one_at_a_time_oldest_first(self):
+        self.issue("2026-01-02-0900-b-second.md")
+        self.issue("2026-01-01-0900-a-first.md")
+        self.step()
+        self.assertEqual((self.files("todo"), self.files("doing")),
+                         (["2026-01-02-0900-b-second.md"], ["2026-01-01-0900-a-first.md"]))
+        self.assertEqual(self.opened, [os.path.join(self.queue, "doing", "2026-01-01-0900-a-first.md")])
+        # Its tab is open, also once Claude has finished its first pass ("* "): nothing moves.
+        self.step()
+        self.tabs[-1]["name"] = "* iss-a-first"
+        self.step()
+        self.assertEqual(len(self.opened), 1)
+        self.assertEqual(self.files("done"), [])
+        # The tab closes: that issue is done, and the next one starts.
+        self.close_tabs()
+        self.step()
+        self.assertEqual((self.files("todo"), self.files("doing"), self.files("done")),
+                         ([], ["2026-01-02-0900-b-second.md"], ["2026-01-01-0900-a-first.md"]))
+        self.assertIn("issue done: 2026-01-01-0900-a-first.md (its tab closed)", self.logged)
+        self.assertEqual(self.notified, ["tos chief: started issue - Fix the thing"] * 2)
+
+    def test_a_file_just_written_waits(self):
+        path = self.issue("2026-01-01-new.md", age=0)
+        self.issue("2026-01-02-older-but-later-in-line.md")
+        self.step()
+        self.assertEqual((self.opened, len(self.files("todo"))), ([], 2))  # the order holds: the later one waits too
+        old = time.time() - 60
+        os.utime(path, (old, old))
+        self.step()
+        self.assertEqual(self.files("doing"), ["2026-01-01-new.md"])
+
+    def test_a_file_that_cant_start_is_skipped_and_said_once(self):
+        bad = self.issue("2026-01-01-bad.md", "# No repo line\n")
+        self.issue("2026-01-02-good.md")
+        self.step()
+        self.assertEqual((self.files("todo"), self.files("doing")), (["2026-01-01-bad.md"], ["2026-01-02-good.md"]))
+        self.close_tabs()
+        self.step()
+        self.step()
+        cant = [n for n in self.notified if n == "tos chief: can't start issue 2026-01-01-bad.md"]
+        self.assertEqual(len(cant), 1, self.notified)
+        # Changed, and still wrong: said again.
+        self.issue("2026-01-01-bad.md", "# Still no repo line\n", age=30)
+        self.step()
+        self.assertEqual(self.notified.count("tos chief: can't start issue 2026-01-01-bad.md"), 2)
+        self.assertEqual(self.files("todo"), ["2026-01-01-bad.md"])
+        self.assertTrue(os.path.exists(bad))
+
+    def test_tabs_that_cant_be_listed_change_nothing(self):
+        self.issue("2026-01-01-a.md")
+        self.issue("2026-01-02-b.md")
+        self.step()
+        self.tabs = None  # the call failed: that's not "the tab closed"
+        self.step()
+        self.assertEqual((self.files("doing"), self.files("done"), len(self.opened)), (["2026-01-01-a.md"], [], 1))
+
+    def test_an_issue_left_in_doing_without_a_tab_starts_again(self):
+        """A poller that has just started never saw the tab: the session ended under the issue, so it isn't done."""
+        self.issue("2026-01-01-a.md", state="doing")
+        self.step()
+        self.assertEqual((self.files("doing"), self.files("done")), (["2026-01-01-a.md"], []))
+        self.assertEqual(self.opened, [os.path.join(self.queue, "doing", "2026-01-01-a.md")])
+        self.assertTrue(any("back in todo" in line for line in self.logged), self.logged)
+        # A poller that starts while the tab is open sees it, and so knows when it closes.
+        self.memo = {}
+        self.step()
+        self.close_tabs()
+        self.step()
+        self.assertEqual(self.files("done"), ["2026-01-01-a.md"])
+
+    def test_a_tab_that_cant_be_opened_puts_the_issue_back(self):
+        def fails(path):
+            raise RuntimeError("tos new-tab failed")
+        self.m.spawn_issue = fails
+        self.issue("2026-01-01-a.md")
+        self.step()
+        self.step()
+        self.assertEqual((self.files("todo"), self.files("doing")), (["2026-01-01-a.md"], []))
+        self.assertEqual(len([line for line in self.logged if "could not open its tab" in line]), 1, self.logged)
+
+    def test_a_name_already_in_done_gets_a_number(self):
+        self.issue("2026-01-01-a.md", state="done")
+        self.issue("2026-01-01-a.md")
+        self.step()
+        self.close_tabs()
+        self.step()
+        self.assertEqual(self.files("done"), ["2026-01-01-a-2.md", "2026-01-01-a.md"])
+
+    def test_without_issues_dir_the_queue_is_off(self):
+        tmp = tempfile.mkdtemp(dir=self.tmp)
+        m = load(make_copy(tmp, {"MUX": "tos", "SESSION": "s"}))
+        m.tabs_or_none = lambda: self.fail("the queue is off: nothing should be asked")
+        self.assertIsNone(m.issues_dir())
+        m.issues_step({})
+
+    def test_the_first_message_names_the_file(self):
+        m = self.m
+        msg = m.first_message("issue", dict(file="/q/doing/x.md", title="T", chief=m.CHIEF))
+        self.assertTrue(msg.startswith('Solve the issue in /q/doing/x.md. When you have finished, add a "## Result"'), msg)
+        self.assertIn(f'When I say "close the tab", run {m.CHIEF} done after', msg)
+
+    def test_an_issues_tab_gets_the_docs_panes_hook(self):
+        m = self.m
+        with open(m.settings_file(issue=True)) as f:
+            issue = json.load(f)
+        with open(m.settings_file()) as f:
+            pr = json.load(f)
+        hook = issue["hooks"]["PostToolUse"][0]
+        self.assertEqual(hook["matcher"], "Write|Edit|MultiEdit|Bash")
+        self.assertTrue(hook["hooks"][0]["command"].endswith("hook --agent claude"), hook)
+        self.assertNotIn("PostToolUse", pr["hooks"])
+        self.assertEqual(issue["hooks"]["Stop"], pr["hooks"]["Stop"])
+        self.assertNotEqual(m.settings_file(issue=True), m.settings_file())
+
+
+class MuxSession:
+    """Rounds on one real multiplexer, as chief uses it. A subclass sets MUX."""
+
+    MUX = ""
+
+    def setUp(self):
+        if not shutil.which(self.MUX):
+            self.skipTest(f"{self.MUX} isn't installed")
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.session = f"chief-test-{os.getpid()}"
+        self.sessions = [self.session]  # every session a test may start, ended afterwards
+        # Its own folders for both multiplexers, inside the run's throwaway ones.
+        self.sockets = [f"/tmp/chf-{os.getpid()}-{self.MUX}-t", f"/tmp/chf-{os.getpid()}-{self.MUX}-z"]
+        env = {"HOME": os.path.join(self.tmp, "home"), "TOS_SOCKET_DIR": self.sockets[0],
+               "ZELLIJ_SOCKET_DIR": self.sockets[1], "TOS_STATE_DIR": os.path.join(self.tmp, "tos-state"),
+               "TOS_CHIEF_GITHUB_API": "http://127.0.0.1:9"}
+        os.makedirs(env["HOME"])
+        for d in self.sockets:
+            self.addCleanup(shutil.rmtree, d, True)
+        # GitHub is out of reach: `gh auth token` gives a fake token, and the API's address is a closed port, so
+        # the poller keeps retrying instead of exiting.
+        fakebin = os.path.join(self.tmp, "fakebin")
+        os.makedirs(fakebin)
+        with open(os.path.join(fakebin, "gh"), "w") as f:
+            f.write("#!/bin/sh\necho fake-token\n")
+        os.chmod(os.path.join(fakebin, "gh"), 0o755)
+        env["PATH"] = fakebin + os.pathsep + os.environ["PATH"]
+        for k, v in env.items():
+            old = os.environ.get(k)
+            os.environ[k] = v
+            self.addCleanup(restore_env, k, old)
+        clone = os.path.join(self.tmp, "widgets")
+        subprocess.run(["git", "init", "-q", clone], check=True)
+        self.config = {"MUX": self.MUX, "SESSION": self.session, "GH_USER": "tester",
+                       "REPO_DIRS": f"acme/widgets={clone}", "CLOSE_GRACE_SECS": "1", "POLL_SECS": "3600"}
+        self.root = make_copy(self.tmp, self.config)
+        # Claude's stand-in writes down the variables the tab's pane has, then waits to be closed.
+        self.out = os.path.join(self.tmp, "out")
+        os.makedirs(self.out)
+        with open(os.path.join(fakebin, "claude"), "w") as f:
+            f.write(f'#!/bin/sh\nenv > "{self.out}/run-$TOS_CHIEF_TAB.env"\n'
+                    f'pwd > "{self.out}/cwd-$TOS_CHIEF_TAB"\n'
+                    f'printf "%s\\n" "$@" > "{self.out}/args-$TOS_CHIEF_TAB"\nexec sleep 300\n')
+        os.chmod(os.path.join(fakebin, "claude"), 0o755)
+        self.addCleanup(self.end_sessions)
+        self.m = load(self.root)
+
+    def run_mux(self, *args):
+        return self.m.run_mux(self.MUX, *args)
+
+    def end(self, session, forget=True):
+        if self.MUX == "tos":
+            self.run_mux("kill", session)  # it doesn't ask (only kill-all-sessions takes -y)
+            if forget:
+                self.run_mux("delete-session", "-f", session)
+        else:
+            self.run_mux("kill-session", session)
+            if forget:
+                self.run_mux("delete-session", "--force", session)
+
+    def end_sessions(self):
+        """Ends every session the test may have started, then checks that no session server is left running."""
+        for session in self.sessions:
+            self.end(session)
+        if not os.path.isdir("/proc/self"):
+            return
+        left = wait_for(lambda: not self.servers(), 5) or self.servers()
+        if left is not True:
+            for pid in left:
+                os.kill(pid, 15)
+            self.fail(f"session servers left running: {left}")
+
+    def servers(self):
+        """The pids of session servers using this test's socket folders, found through /proc."""
+        found = []
+        for pid in os.listdir("/proc"):
+            if not pid.isdigit():
+                continue
+            try:
+                with open(f"/proc/{pid}/cmdline", "rb") as f:
+                    cmd = f.read()
+                with open(f"/proc/{pid}/environ", "rb") as f:
+                    env = f.read()
+            except OSError:
+                continue
+            if (b"__server" in cmd or b"--server" in cmd) and any(d.encode() in cmd + env for d in self.sockets):
+                found.append(int(pid))
+        return found
+
+    def chief(self, *args, env=None):
+        r = subprocess.run([sys.executable, os.path.join(self.root, "chief.py"), *args], capture_output=True,
+                           text=True, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def names(self, session=None):
+        r = self.run_mux("-s", session or self.session, "action", "list-tabs", "-j")
+        return [t["name"] for t in json.loads(r.stdout)] if r.returncode == 0 and r.stdout.strip() else []
+
+    def listed(self):
+        """The names of every session listed, running or exited."""
+        return [line.split()[0] for line in self.run_mux("list-sessions", "-n").stdout.splitlines() if line.split()]
+
+    def test_a_round(self):
+        """start, a job's tab, its pane finding its own tab, "close the tab", and stop."""
+        m = self.m
+        # 1. start: a session whose first tab is "home", and the poller's tab. It's typed in a pane of the other
+        #    multiplexer, whose variables must not reach the new session's tabs.
+        other = "zellij" if self.MUX == "tos" else "tos"
+        out = self.chief("start", env=dict(os.environ, **pane_of(other)))
+        self.assertIn(f"poller started in {self.MUX} session '{self.session}'", out)
+        if os.path.isdir("/proc/self"):
+            pid = wait_for(lambda: poller_pid(self.root))
+            with open(f"/proc/{pid}/environ", "rb") as f:
+                poller_env = dict(v.decode().split("=", 1) for v in f.read().split(b"\0") if b"=" in v)
+            self.assertEqual([k for k in pane_of(other) if k in poller_env], [])
+        self.assertEqual(self.names()[0], "home")
+        self.assertIn("poller", self.names())
+        self.assertIn("poller is already running", self.chief("start"))
+
+        # 2. A review job opens rev-487 in the background: you stay on the tab you were on. (With nobody attached,
+        #    zellij calls no tab active, so there it's None before and after.)
+        active = lambda: next((t["name"] for t in m.list_tabs() if t.get("active")), None)
+        before = active()
+        m.spawn(m.task("review", "acme/widgets", 487, "A title", []))
+        self.assertIsNotNone(m.find_tab("rev-487"))
+        self.assertEqual(active(), before)
+        env_file = os.path.join(self.out, "run-rev-487.env")
+        self.assertTrue(wait_for(lambda: os.path.exists(env_file) and os.path.getsize(env_file)), "the tab never ran")
+        # The tab went through `run`: Claude's stand-in got the first message, which says how to close the tab.
+        args_file = os.path.join(self.out, "args-rev-487")
+        self.assertTrue(wait_for(lambda: os.path.exists(args_file) and os.path.getsize(args_file)))
+        with open(args_file) as f:
+            args = f.read()
+        self.assertIn("Review PR #487.", args)
+        self.assertIn(f"run {m.CHIEF} done after", args)
+
+        # 3. Inside that tab, chief finds its own tab through its pane's variables.
+        with open(env_file) as f:
+            pane_env = dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
+        self.assertEqual(pane_env.get(m.SESSION_VAR), self.session)
+        tab = m.find_tab("rev-487")["tab_id"]
+        with env_set({m.PANE_VAR: pane_env[m.PANE_VAR], m.SESSION_VAR: pane_env[m.SESSION_VAR]}):
+            self.assertEqual(m.own_tab_id(), tab)
+
+        # 4. "close the tab": done marks it ✓, and it closes after CLOSE_GRACE_SECS.
+        done_env = dict(os.environ, TOS_CHIEF_TAB="rev-487", **{k: pane_env[k] for k in (m.PANE_VAR, m.SESSION_VAR)})
+        self.assertIn("Closing this tab in 1s", self.chief("done", env=done_env))
+        self.assertIn("✓ rev-487", self.names())
+        self.assertTrue(wait_for(lambda: not any("rev-487" in n for n in self.names())), self.names())
+
+        # 5. stop closes the poller's tab, and says so when there's none.
+        self.assertIn("poller stopped", self.chief("stop"))
+        self.assertNotIn("poller", self.names())
+        self.assertIn("poller not running", self.chief("stop"))
+
+    def test_an_issue_round(self):
+        """An issue in todo opens its tab in the folder it names, where Claude is told which file to solve. Closing
+        the tab moves the issue to done."""
+        queue = os.path.join(self.tmp, "queue")
+        clone = os.path.join(self.tmp, "widgets")
+        write_config(self.root, dict(self.config, ISSUES_DIR=queue))
+        m = load(self.root)
+        m.log = m.notify = lambda *a: None
+        m.ensure_issue_dirs()
+        todo = os.path.join(queue, "todo", "2026-01-01-0900-widgets-export.md")
+        with open(todo, "w") as f:
+            f.write(f"---\nrepo: {clone}\n---\n# Export does nothing\n")
+        old = time.time() - 60
+        os.utime(todo, (old, old))
+        m.ensure_session()
+        memo = {}
+
+        # 1. The poller's look at the queue: the file goes to doing, and its tab opens.
+        m.issues_step(memo)
+        doing = os.path.join(queue, "doing", os.path.basename(todo))
+        self.assertTrue(os.path.exists(doing))
+        self.assertIn("iss-widgets-export", self.names())
+        # 2. The tab went through `run-issue`: Claude's stand-in started in the issue's folder, may read the queue's
+        #    folder, and was told the file.
+        args_file = os.path.join(self.out, "args-iss-widgets-export")
+        self.assertTrue(wait_for(lambda: os.path.exists(args_file) and os.path.getsize(args_file)), "the tab never ran")
+        with open(args_file) as f:
+            args = f.read()
+        self.assertIn(f"Solve the issue in {doing}.", args)
+        self.assertIn(f"--add-dir\n{queue}\n", args)
+        with open(os.path.join(self.out, "cwd-iss-widgets-export")) as f:
+            self.assertEqual(os.path.realpath(f.read().strip()), os.path.realpath(clone))
+        # 3. While the tab is open, nothing moves. Closed, the issue is done.
+        m.issues_step(memo)
+        self.assertTrue(os.path.exists(doing))
+        tab = next(t for t in m.list_tabs() if t["name"] == "iss-widgets-export")
+        m.zj("close-tab-by-id", str(tab["tab_id"]))
+        self.assertTrue(wait_for(lambda: "iss-widgets-export" not in self.names()), self.names())
+        m.issues_step(memo)
+        self.assertEqual(os.listdir(os.path.join(queue, "done")), [os.path.basename(todo)])
+        self.assertEqual(os.listdir(os.path.join(queue, "doing")), [])
+
+    def test_mux_auto_uses_the_one_you_start_it_in(self):
+        write_config(self.root, dict(self.config, MUX="auto"))
+        other = "zellij" if self.MUX == "tos" else "tos"
+        here, there = dict(os.environ, **pane_of(self.MUX)), dict(os.environ, **pane_of(other))
+        # 1. Typed in a pane of this multiplexer: it uses this one, says why, and remembers where.
+        out = self.chief("start", env=here)
+        self.assertIn(f"poller started in {self.MUX} session '{self.session}' "
+                      f"(you're in a {self.MUX} pane; SESSION={self.session} in chief.env)", out)
+        with open(os.path.join(self.root, "started")) as f:
+            self.assertEqual(f.read().split(), [self.MUX, self.session])
+        # 2. Typed in the other one, while the poller runs: it says where, and starts nothing.
+        out = self.chief("start", env=there)
+        self.assertIn(f"poller is already running in {self.MUX} session '{self.session}'. "
+                      f"To move it to {other} session '{self.session}'", out)
+        self.assertEqual(self.names().count("poller"), 1)
+        # 3. Every other command works where start put it, wherever it's typed.
+        self.assertIn("poller stopped", self.chief("stop", env=there))
+        self.assertNotIn("poller", self.names())
+
+    def test_session_auto_joins_the_session_you_start_it_in(self):
+        user = f"user-{os.getpid()}"
+        self.sessions.append(user)
+        self.run_mux("attach", "--create-background", user)
+        first = wait_for(lambda: self.names(user)[:1])
+        self.assertTrue(first, "the test's own session didn't start")
+        write_config(self.root, dict(self.config, MUX="auto", SESSION="auto"))
+        # 1. Typed in a tab of that session: the poller joins it. Your first tab keeps its name, and no session of
+        #    chief's own is made.
+        out = self.chief("start", env=dict(os.environ, **pane_of(self.MUX, user)))
+        self.assertIn(f"poller started in {self.MUX} session '{user}' (you're in it)", out)
+        self.assertNotIn("attach:", out)
+        self.assertEqual(self.names(user)[:1], first)
+        self.assertIn("poller", self.names(user))
+        self.assertNotIn("chief", self.listed())
+        # 2. stop, typed outside any session, finds it there, and doesn't suggest ending your session.
+        out = self.chief("stop")
+        self.assertIn(f"poller stopped. Open Claude tabs keep running in your {self.MUX} session '{user}'.", out)
+        self.assertNotIn("kill-session", out)
+        # 3. Your session ends. chief neither starts it again nor deletes what's saved of it.
+        self.end(user, forget=False)
+        self.assertTrue(wait_for(lambda: user not in self.m.running_sessions(self.MUX)))
+        listed = self.listed()
+        later = load(self.root)
+        self.assertEqual((later.MUX, later.SESSION, later.OWNED), (self.MUX, user, False))
+        with self.assertRaises(RuntimeError) as e:
+            later.ensure_session()
+        self.assertIn("chief doesn't start or delete your own sessions", str(e.exception))
+        self.assertEqual(self.listed(), listed)
+
+    def test_session_auto_outside_any_session_uses_chiefs_own(self):
+        self.sessions.append("chief")
+        write_config(self.root, dict(self.config, SESSION="auto"))
+        # Typed in a plain terminal: chief's own session, started in the background, with its first tab "home".
+        out = self.chief("start")
+        self.assertIn(f"poller started in {self.MUX} session 'chief' "
+                      f"(outside any session, so chief's own; MUX={self.MUX} in chief.env)", out)
+        self.assertIn(f"attach:  {self.MUX} attach chief", out)
+        self.assertEqual(self.names("chief")[:2], ["home", "poller"])
+        # Again: it's running, so it's used, not started twice.
+        self.assertIn(f"poller is already running in {self.MUX} session 'chief'", self.chief("start"))
+        self.assertIn(f"kill-session chief", self.chief("stop"))
+
+    def test_a_tab_named_poller_isnt_enough(self):
+        """A session attached to again after it ended keeps the poller tab's name, not the poller. start opens a new
+        poller tab: an old one with nothing running in it is closed, and one with a shell keeps it, without the name."""
+        m = self.m
+        m.ensure_session()
+        # A shell (what tos brings back), and a command that has exited (zellij keeps it with nothing running, like
+        # the pane it brings back; tos closes that tab itself).
+        m.zj("new-tab", "-n", "poller", "-c", self.tmp)
+        m.zj("new-tab", "-n", "poller", "--", "sh", "-c", "exit 1")
+        shell_or_not = lambda: sorted(bool(any(m.running(p) for p in panes)) for _, panes in m.poller_tabs())
+        self.assertTrue(wait_for(lambda: shell_or_not() == ([True] if self.MUX == "tos" else [False, True])),
+                        m.poller_tabs())
+        self.assertIsNone(m.poller_tab())
+        self.assertFalse(m.poller_running())
+
+        out = self.chief("start")
+        self.assertIn(f"poller started in {self.MUX} session '{self.session}'", out)
+        self.assertIn("the old poller tab had a shell in it, not the poller: it stays open, without the name", out)
+        self.assertEqual("closed the old poller tab" in out, self.MUX == "zellij", out)
+        self.assertEqual(self.names().count("poller"), 1)
+        self.assertEqual(len(self.names()), 3)  # home, the shell's tab, the poller's
+        self.assertTrue(wait_for(m.poller_tab))
+        self.assertTrue(wait_for(m.poller_running))
+        self.assertIn("poller is already running", self.chief("start"))
+
+        # One poller at a time: a second stops at once.
+        r = subprocess.run([sys.executable, os.path.join(self.root, "chief.py"), "poll"], capture_output=True,
+                           text=True, timeout=30)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("the poller is already running", r.stderr)
+
+        self.assertIn("poller stopped", self.chief("stop"))
+        self.assertFalse(m.poller_running())
+
+
+def poller_pid(root):
+    """The pid of the poller running from `root`, found through /proc."""
+    want = os.path.join(root, "chief.py")
+    for pid in os.listdir("/proc"):
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                args = f.read().split(b"\0")
+        except OSError:
+            continue
+        if want.encode() in args and b"poll" in args:
+            return int(pid)
+    return None
+
+
+def restore_env(key, old):
+    if old is None:
+        os.environ.pop(key, None)
+    else:
+        os.environ[key] = old
+
+
+class Tos(MuxSession, unittest.TestCase):
+    MUX = "tos"
+
+    def test_a_session_attached_to_again_gets_a_poller(self):
+        """Ended (Ctrl+q, a reboot) and attached to again, the session has its poller tab back as a shell, with the
+        poller's command typed but not run. start opens a new poller; Enter in the old tab then stops at once."""
+        m = self.m
+        self.chief("start")
+        self.assertTrue(wait_for(m.poller_running))
+        self.end(self.session, forget=False)
+        self.assertTrue(wait_for(lambda: not m.poller_running()))
+        self.run_mux("attach", "--create-background", self.session)
+        self.assertTrue(wait_for(lambda: m.poller_tabs() and all(m.running(p) for p in m.poller_tabs()[0][1])),
+                        "the poller tab didn't come back with a shell")
+        old = m.poller_tabs()[0][1][0]["id"]
+        self.assertIsNone(m.poller_tab())
+
+        out = self.chief("start")
+        self.assertIn(f"poller started in tos session '{self.session}'", out)
+        self.assertIn("it stays open, without the name", out)
+        self.assertTrue(wait_for(m.poller_running))
+        self.assertEqual(self.names().count("poller"), 1)
+
+        screen = lambda: self.run_mux("-s", self.session, "action", "dump-screen", "-p", str(old)).stdout
+        typed = lambda: f"{self.root}/chief.py poll" in screen().replace("\n", "")  # typed, not run
+        self.assertTrue(wait_for(typed), screen())
+        m.zj("write-chars", "-p", str(old), "\r")
+        self.assertTrue(wait_for(lambda: "the poller is already running" in screen()), screen())
+        self.assertEqual(self.names().count("poller"), 1)
+
+
+class Zellij(MuxSession, unittest.TestCase):
+    MUX = "zellij"
+
+
+if __name__ == "__main__":
+    unittest.main()

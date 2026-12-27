@@ -1,5 +1,7 @@
 # Plan: prbot, the GitHub poller, as its own repo that runs on `tos` or zellij
 
+**Superseded 2026-12-27:** prbot moved into termos as `tos chief`, and ships inside the `tos` program
+([plan](2026-12-27-chief-in-termos.md)). What follows is the record of the separate repo. ·
 **Status:** built and published (https://github.com/hugegene/prbot), with `MUX=auto` (P8) and `SESSION=auto` (P9); the check on your Mac (Y3) is next · **Date:** 2026-11-10 · **Answers:** the [rebuild plan](2026-11-03-rebuild-plan.md)'s open
 question 2, for the poller · **Builds on:** [the CLI as the extension API](2026-11-05-cli-extensions.md) (step 6) ·
 **Findings:** [prbot on `tb`](../findings/2026-11-05-prbot-on-tb.md),

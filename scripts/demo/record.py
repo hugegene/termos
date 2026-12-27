@@ -76,6 +76,20 @@ class Demo:
         self.snaps = []  # (time, weight): frames the GIF's palette is made from
         self.short = []  # (start, end, factor): the stretches the short animation is cut from, in order
         self.factors = {"full": 1, "short": 1}  # how much Claude's work is sped up in each, for its caption
+        self.marks = {}  # name: time, for reel.py, which cuts its scenes between them
+        self.rec = None  # the ffmpeg that records the display, until stop()
+        self.length = None  # seconds recorded, once stopped
+
+    def mark(self, name):
+        """Names this moment of the recording."""
+        self.marks[name] = self.now()
+
+    def stop(self):
+        """Ends the recording. Calling it again does nothing."""
+        if self.rec is not None:
+            self.length = self.now()
+            self.rec.communicate(b"q", timeout=30)
+            self.rec = None
 
     def highlight(self, seconds, factor=1):
         """Marks the next `seconds` of the recording for the short animation, at `factor` times the speed. The
@@ -407,14 +421,15 @@ def kill_leftovers(work, marker):
             subprocess.run(["fusermount", "-u", point], stderr=subprocess.DEVNULL)
 
 
-def terminal_command(name, folder):
-    """The terminal, COLS×ROWS cells of 8×17 pixels, Catppuccin Mocha, running bash in `folder`."""
+def terminal_command(name, folder, cols=COLS, rows=ROWS, font_size=10):
+    """The terminal, `cols`×`rows` cells (8×17 pixels each at font size 10), Catppuccin Mocha, running bash in
+    `folder`."""
     if name == "ghostty":
         # Its own D-Bus: Ghostty is a GTK app, and without a bus it starts one that outlives it. No single
         # instance, or it would hand the window to a Ghostty you have open.
         return ["dbus-run-session", "--", "ghostty", "--config-default-files=false", "--gtk-single-instance=false",
-                "--window-decoration=false", "--theme=Catppuccin Mocha", "--font-size=10",
-                f"--window-width={COLS}", f"--window-height={ROWS}", "--cursor-style-blink=false",
+                "--window-decoration=false", "--theme=Catppuccin Mocha", f"--font-size={font_size}",
+                f"--window-width={cols}", f"--window-height={rows}", "--cursor-style-blink=false",
                 "--resize-overlay=never", "--confirm-close-surface=false", "--shell-integration=none",
                 # No "Copied to clipboard" toast over the docs pane's part: tos says it already.
                 "--app-notifications=no-clipboard-copy",
@@ -425,8 +440,8 @@ def terminal_command(name, folder):
         "XTerm*metaSendsEscape: true",  # Alt+s as Esc s, as other terminals send it
         "XTerm*cursorColor: " + FG,
     ]
-    cmd = ["xterm", "-ti", "vt340", "-u8", "-fa", "DejaVu Sans Mono", "-fs", "10",
-           "-geometry", f"{COLS}x{ROWS}+0+0", "-bg", BG, "-fg", FG, "-b", "0", "-bw", "0", "+sb"]
+    cmd = ["xterm", "-ti", "vt340", "-u8", "-fa", "DejaVu Sans Mono", "-fs", str(font_size),
+           "-geometry", f"{cols}x{rows}+0+0", "-bg", BG, "-fg", FG, "-b", "0", "-bw", "0", "+sb"]
     for r in xrm:
         cmd += ["-xrm", r]
     return cmd
@@ -535,6 +550,102 @@ def make_animation(raw, captions, cuts, snaps, length, size, out, work, factor=1
     subprocess.run(cmd, check=True)
 
 
+@contextmanager
+def recording(tos, terminal="ghostty", cols=COLS, rows=ROWS, font_size=10, fps=FPS, screen="1280x800",
+              use_claude=True, extra=(), keep=False, prepare=None):
+    """Everything a recording needs, for this script and reel.py: the sample folder, a virtual display `screen`
+    pixels big, the terminal on it (`cols`×`rows` cells at `font_size`) running bash in the folder, and an ffmpeg
+    recording it at `fps` frames a second. Gives a Demo to drive it with, which also has:
+
+        demo.folder   the sample folder          demo.raw    the recording, raw.mkv
+        demo.work     the work folder            demo.size   the terminal's (width, height) in pixels
+
+    Call demo.stop() when the tour is over, then make what you need from demo.raw: on the way out everything
+    started here is ended and the work folder removed (or kept, with `keep`, without the copy of your Claude
+    login).
+
+    `prepare(home, env)`, if given, is called before the terminal starts: it can add files to the home folder and
+    variables to `env`, and return the folder the terminal starts in instead of the sample folder."""
+    # Sockets must stay under about 100 bytes, so the folder is short and in /tmp. mkdtemp makes it private.
+    work = Path(tempfile.mkdtemp(prefix="tosdemo.", dir="/tmp"))
+    home = work / "home"
+    folder = home / "bakery"
+    display = free_display()
+    env = {
+        "HOME": str(home),
+        "PATH": f"{tos.parent}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+        "DISPLAY": display,
+        "LANG": "C.UTF-8",
+        "SHELL": "/bin/bash",
+        "TOS_SOCKET_DIR": str(work / "sock"),
+        "TOS_STATE_DIR": str(work / "state"),
+        "TOS_NO_UPDATE_CHECK": "1",
+        # GTK (Ghostty) without gvfs, which would mount a FUSE folder in HOME, or accessibility services.
+        "GIO_USE_VFS": "local",
+        "GTK_A11Y": "none",
+        "NO_AT_BRIDGE": "1",
+    }
+    # Every process started for the demo inherits this, which is how kill_leftovers finds them.
+    marker = f"TOS_SOCKET_DIR={env['TOS_SOCKET_DIR']}".encode()
+    procs = []
+    try:
+        subprocess.run([sys.executable, str(HERE / "make_files.py"), str(folder), *extra], check=True,
+                       stdout=subprocess.DEVNULL)
+        (home / ".bashrc").write_text('PS1="\\[\\e[1;32m\\]~/bakery\\[\\e[0m\\] $ "\n')
+        (home / ".sudo_as_admin_successful").touch()  # Ubuntu's bash.bashrc prints a sudo hint without it
+        if use_claude:
+            env["CLAUDE_CONFIG_DIR"] = str(claude_config(work, folder))
+            env["DISABLE_AUTOUPDATER"] = "1"
+        start_in = (prepare(home, env) if prepare else None) or folder
+
+        procs.append(subprocess.Popen(["Xvfb", display, "-screen", "0", f"{screen}x24", "-nolisten", "tcp"],
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        wait_for(lambda: Path(f"/tmp/.X11-unix/X{display[1:]}").exists(), "Xvfb")
+        # No command: the terminal runs bash, and the tour types `tos attach` into it.
+        procs.append(subprocess.Popen(terminal_command(terminal, start_in, cols, rows, font_size), env=env, cwd=start_in,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        # Ghostty also has an unmapped 1×1 window of the same class.
+        window_class = "com.mitchellh.ghostty" if terminal == "ghostty" else "xterm"
+        window = subprocess.run(["xdotool", "search", "--sync", "--onlyvisible", "--class", window_class], env=env,
+                                check=True, capture_output=True, text=True).stdout.split()[0]
+        info = subprocess.run(["xwininfo", "-id", window], env=env, capture_output=True, text=True).stdout
+        size = tuple(int(line.split(":")[1]) for line in info.splitlines()
+                     if line.strip().startswith(("Width:", "Height:")))
+        subprocess.run(["xdotool", "windowfocus", "--sync", window], env=env, check=True)
+        time.sleep(2.5)  # bash's prompt shows
+
+        raw = work / "raw.mkv"
+        t0 = time.monotonic()  # about when the first frame is taken; captions are timed from here
+        rec = subprocess.Popen(
+            ["ffmpeg", "-v", "error", "-y", "-f", "x11grab", "-draw_mouse", "0", "-framerate", str(fps),
+             "-video_size", f"{size[0]}x{size[1]}", "-i", f"{display}+0,0",
+             "-c:v", "libx264rgb", "-preset", "ultrafast", "-crf", "0", str(raw)],
+            stdin=subprocess.PIPE, env=env)
+        time.sleep(0.5)
+        demo = Demo(env, t0, tos)
+        demo.rec, demo.raw, demo.size, demo.work, demo.folder = rec, raw, size, work, folder
+        try:
+            yield demo
+        finally:
+            demo.stop()
+    finally:
+        subprocess.run([str(tos), "kill-all-sessions", "-y"], env=env,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for p in reversed(procs):
+            p.terminate()
+            try:
+                p.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                p.kill()
+        kill_leftovers(work, marker)
+        if keep:
+            # The copy of your Claude login isn't kept.
+            shutil.rmtree(work / "claude", ignore_errors=True)
+            print(f"kept {work}")
+        else:
+            shutil.rmtree(work, ignore_errors=True)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--tos", default=str(REPO / "target/release/tos"))
@@ -572,97 +683,24 @@ def main():
         if not shutil.which(prog):
             sys.exit(f"{prog} is needed")
 
-    # Sockets must stay under about 100 bytes, so the folder is short and in /tmp. mkdtemp makes it private.
-    work = Path(tempfile.mkdtemp(prefix="tosdemo.", dir="/tmp"))
-    home = work / "home"
-    folder = home / "bakery"
-    display = free_display()
-    env = {
-        "HOME": str(home),
-        "PATH": f"{tos.parent}:{os.environ.get('PATH', '/usr/bin:/bin')}",
-        "DISPLAY": display,
-        "LANG": "C.UTF-8",
-        "SHELL": "/bin/bash",
-        "TOS_SOCKET_DIR": str(work / "sock"),
-        "TOS_STATE_DIR": str(work / "state"),
-        "TOS_NO_UPDATE_CHECK": "1",
-        # GTK (Ghostty) without gvfs, which would mount a FUSE folder in HOME, or accessibility services.
-        "GIO_USE_VFS": "local",
-        "GTK_A11Y": "none",
-        "NO_AT_BRIDGE": "1",
-    }
-    # Every process started for the demo inherits this, which is how kill_leftovers finds them.
-    marker = f"TOS_SOCKET_DIR={env['TOS_SOCKET_DIR']}".encode()
-    procs = []
-    try:
-        subprocess.run([sys.executable, str(HERE / "make_files.py"), str(folder), *extra], check=True,
-                       stdout=subprocess.DEVNULL)
-        (home / ".bashrc").write_text('PS1="\\[\\e[1;32m\\]~/bakery\\[\\e[0m\\] $ "\n')
-        (home / ".sudo_as_admin_successful").touch()  # Ubuntu's bash.bashrc prints a sudo hint without it
+    with recording(tos, terminal=args.terminal, use_claude=not args.no_claude, extra=extra, keep=args.keep) as demo:
+        start(demo)
         if not args.no_claude:
-            env["CLAUDE_CONFIG_DIR"] = str(claude_config(work, folder))
-            env["DISABLE_AUTOUPDATER"] = "1"
-
-        procs.append(subprocess.Popen(["Xvfb", display, "-screen", "0", "1280x800x24", "-nolisten", "tcp"],
-                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
-        wait_for(lambda: Path(f"/tmp/.X11-unix/X{display[1:]}").exists(), "Xvfb")
-        # No command: the terminal runs bash, and the tour types `tos attach` into it.
-        procs.append(subprocess.Popen(terminal_command(args.terminal, folder), env=env, cwd=folder,
-                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
-        # Ghostty also has an unmapped 1×1 window of the same class.
-        window_class = "com.mitchellh.ghostty" if args.terminal == "ghostty" else "xterm"
-        window = subprocess.run(["xdotool", "search", "--sync", "--onlyvisible", "--class", window_class], env=env,
-                                check=True, capture_output=True, text=True).stdout.split()[0]
-        info = subprocess.run(["xwininfo", "-id", window], env=env, capture_output=True, text=True).stdout
-        size = tuple(int(line.split(":")[1]) for line in info.splitlines()
-                     if line.strip().startswith(("Width:", "Height:")))
-        subprocess.run(["xdotool", "windowfocus", "--sync", window], env=env, check=True)
-        time.sleep(2.5)  # bash's prompt shows
-
-        raw = work / "raw.mkv"
-        t0 = time.monotonic()  # about when the first frame is taken; captions are timed from here
-        rec = subprocess.Popen(
-            ["ffmpeg", "-v", "error", "-y", "-f", "x11grab", "-draw_mouse", "0", "-framerate", str(FPS),
-             "-video_size", f"{size[0]}x{size[1]}", "-i", f"{display}+0,0",
-             "-c:v", "libx264rgb", "-preset", "ultrafast", "-crf", "0", str(raw)],
-            stdin=subprocess.PIPE, env=env)
-        time.sleep(0.5)
-        demo = Demo(env, t0, tos)
-        try:
-            start(demo)
-            if not args.no_claude:
-                claude(demo, folder)
-            tour(demo, plan=not args.no_claude)
-        finally:
-            length = time.monotonic() - demo.t0
-            rec.communicate(b"q", timeout=30)
+            claude(demo, demo.folder)
+        tour(demo, plan=not args.no_claude)
+        demo.stop()
+        length, size = demo.length, demo.size
 
         jobs = [(out, full_cuts(demo.fast, length), demo.factors["full"]) for out in outs]
         jobs += [(out, demo.short, demo.factors["short"]) for out in short_outs]
         for out, cuts, factor in jobs:
             out.parent.mkdir(parents=True, exist_ok=True)
-            make_animation(raw, demo.captions, cuts, demo.snaps, length, size, out, work, factor)
+            make_animation(demo.raw, demo.captions, cuts, demo.snaps, length, size, out, demo.work, factor)
             shown = sum((min(b, length) - a) / f for a, b, f in cuts)
             print(f"{out}: {out.stat().st_size / 1e6:.1f} MB, {shown:.0f} s ({length:.0f} s recorded), "
                   f"{size[0]}x{size[1] + CAPTION_H}")
         for a, b, f in demo.fast:
             print(f"  sped up {f}x: {a:.1f}-{b:.1f} s")
-    finally:
-        subprocess.run([str(tos), "kill-all-sessions", "-y"], env=env,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        for p in reversed(procs):
-            p.terminate()
-            try:
-                p.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                p.kill()
-        kill_leftovers(work, marker)
-        if args.keep:
-            # The copy of your Claude login isn't kept.
-            shutil.rmtree(work / "claude", ignore_errors=True)
-            print(f"kept {work}")
-        else:
-            shutil.rmtree(work, ignore_errors=True)
 
 
 if __name__ == "__main__":

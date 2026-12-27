@@ -61,8 +61,8 @@ file it writes in its folder, such as a plan, opens in a docs pane on the right 
 repository's other Markdown files. `tos` also asks the agent to explain with diagrams and worked examples
 ([how](docs/cli.md#agents-and-the-docs-pane)).
 
-[prbot](https://github.com/hugegene/prbot) goes further: it opens a Claude tab for each GitHub PR that needs
-you (see [Extending](#extending)).
+`tos chief` goes further: its poller opens a Claude tab for each GitHub pull request that needs you, and for each
+issue in a queue of your own tasks, one at a time ([guide](docs/chief.md)).
 
 ## Install
 
@@ -209,10 +209,26 @@ and a section per slide. Old `.doc` and `.ppt` files aren't read.
 **Extending `tos`** works through the same command line, from any language; there are no plugins. See
 [docs/cli.md](docs/cli.md) for the overview and [docs/cli/](docs/cli/README.md) for a page per command.
 
-**Example: prbot** ([github.com/hugegene/prbot](https://github.com/hugegene/prbot)) is a full-size extension. It
-opens a Claude tab for each GitHub PR that needs you:
+**Example: `tos chief`** ([guide](docs/chief.md)) is a full-size extension that comes with `tos`: a Python
+script that drives `tos` through these same commands. Its poller runs in a tab of its own, watches two things, and
+opens a Claude tab for each piece of work it finds:
 
-[![prbot picks up a review request, opens a rev-2 tab, and Claude reviews the PR, then waits before posting](https://raw.githubusercontent.com/hugegene/prbot/main/docs/demo.gif)](https://github.com/hugegene/prbot)
+- **GitHub, every minute:** a pull request that needs you. Your review is requested, the author replied to your
+  review, reviewers commented on your own pull request, or you were mentioned. Claude starts in your clone of the
+  repository, and waits for you before posting or pushing.
+- **A folder of issues, every 5 seconds:** one Markdown file for each task, written by you or by Claude, naming
+  the folder to work in. They are solved one at a time: the next one starts when you close the tab.
+
+[![tos chief start opens the poller's tab, where its log shows; a review is requested on pull request 2 and the poller opens the tab rev-2, where Claude reviews it and waits before posting; an issue file appears in ~/tos-issues/todo and the poller opens a tab for it, where Claude solves it; closing that tab moves the issue to done](docs/images/chief-demo.gif)](docs/chief.md)
+
+```bash
+tos chief init     # writes ~/.config/termos/chief.env: set REPO_DIRS (your clones) and ISSUES_DIR (the issue folder)
+tos chief start    # the poller, in a tab of the session you type it in
+```
+
+It needs Python 3.9 or newer, the [GitHub CLI](https://cli.github.com) logged in, and Claude Code.
+
+The commands an extension uses:
 
 ```bash
 tos action new-pane -d right -- make test    # zellij's actions, names and flags; prints terminal_7
@@ -223,8 +239,8 @@ tos run -- htop                              # also: tos edit FILE, tos watch NA
 ```
 
 Keys can run commands. Add zellij-style `bind` blocks to `~/.config/termos/config.kdl`, for example
-`tab { bind "p" { Run "prbot" "ls"; SwitchToMode "Normal"; } }`. A zellij script such as `prbot` ports by
-changing `zellij` to `tos` and `ZELLIJ_*` to `TOS_*`.
+`tab { bind "p" { Run "tos" "chief" "ls"; SwitchToMode "Normal"; } }`. A zellij script ports by changing
+`zellij` to `tos` and `ZELLIJ_*` to `TOS_*`.
 
 ## Development
 

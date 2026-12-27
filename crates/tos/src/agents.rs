@@ -102,7 +102,7 @@ fn prompt() -> Option<String> {
 
 /// The `tos` that hooks should run: the installer's `~/.local/bin/tos` if that's this program, since it
 /// follows `tos update`; else this program's own path.
-fn tos_path() -> PathBuf {
+pub(crate) fn tos_path() -> PathBuf {
     let exe = env::current_exe().unwrap_or_else(|_| PathBuf::from("tos"));
     let link = env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/bin/tos"));
     match link {

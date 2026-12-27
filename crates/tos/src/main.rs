@@ -2,6 +2,7 @@
 //! built-in file finder.
 
 mod agents;
+mod chief;
 mod cli;
 mod client;
 #[cfg(test)]
@@ -231,6 +232,10 @@ enum Cmd {
     /// Start Google's Gemini CLI with the docs pane's hook
     #[command(disable_help_flag = true, after_long_help = AGENT_HELP)]
     Gemini(AgentArgs),
+    /// Hand work to Claude tabs: watches GitHub and opens a tab for each pull request that needs you (it was
+    /// prbot). A Python script inside tos; needs Python 3.9 or newer
+    #[command(disable_help_flag = true, after_long_help = CHIEF_HELP)]
+    Chief(ChiefArgs),
     /// What an agent's hook runs after a tool call, with the call as JSON on stdin: shows the .md files it wrote
     /// in the docs pane. Prints nothing and never fails
     Hook {
@@ -259,6 +264,17 @@ struct AgentArgs {
     #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
     args: Vec<String>,
 }
+
+/// `tos chief`'s arguments: all of them go to its script, `--help` included.
+#[derive(Args)]
+struct ChiefArgs {
+    /// One of its commands and that command's arguments, passed on as they are
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+    args: Vec<String>,
+}
+
+/// `tos chief`'s examples. The guide is docs/chief.md.
+const CHIEF_HELP: &str = "Examples:\n  tos chief init                 # write ~/.config/termos/chief.env; then set REPO_DIRS in it\n  tos chief check                # what's installed and set up, and a test notification\n  tos chief start                # the poller, in a tab of the session you're in\n  tos chief ls                   # the tabs it opened, and what's waiting\n  tos chief new-job review 487   # open a tab by hand\n  tos chief --help               # every command; the guide is docs/chief.md in the repository";
 
 /// The launchers' examples. What they add to the agent is in docs/cli.md ("Agents and the docs pane").
 const AGENT_HELP: &str = "Examples:\n  tos claude                    # Claude Code, with the docs pane's hook\n  tos claude --resume           # every argument goes to the agent\n  tos codex \"plan the export\"   # Codex, starting with that prompt\n  tos claude --help             # Claude's own help";
@@ -345,6 +361,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         Cmd::Agent(a) => agents::launch(agents::Agent::Cursor, a.args)?,
         Cmd::Grok(a) => agents::launch(agents::Agent::Grok, a.args)?,
         Cmd::Gemini(a) => agents::launch(agents::Agent::Gemini, a.args)?,
+        Cmd::Chief(a) => chief::run(a.args)?,
         Cmd::Hook { agent } => agents::hook(agent),
         Cmd::Docs { list } => docsview::run(list)?,
         Cmd::Subscribe { pane_id, format, scrollback, ansi } => {

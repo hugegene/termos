@@ -22,6 +22,8 @@ Some previews use other programs if they're installed. When one is missing, `tos
 - poppler: PDF previews
 - ffmpeg: video previews
 - gio or trash: deleting to the trash
+- Python 3.9 or newer, the GitHub CLI and Claude Code: `tos chief`, which opens a Claude tab for each pull
+  request that needs you
 
 ## License
 

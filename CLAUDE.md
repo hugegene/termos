@@ -62,6 +62,13 @@ This applies to answers in chat and to everything in `docs/`.
   - `Cargo.toml` (workspace)
   - `crates/tos`: client, server, finder UI and CLI
   - `crates/finder-core`: listing, file types, preview data
+  - `crates/tos/chief`: `tos chief`, a Python script that opens a Claude tab for each pull request that needs
+    you, and for each issue in its queue (Markdown files in a folder), one at a time. It was prbot, a repo of
+    its own, until 2026-12-27. `crates/tos/src/chief.rs` puts `chief.py`, `config.example.env` and
+    `issues-CLAUDE.md` (the guide the poller copies to the issue queue's folder) inside the program, writes
+    them to the data folder and runs the script with `python3`.
+    Guide: `docs/chief.md`. Plans: [docs/plans/2026-12-27-chief-in-termos.md](docs/plans/2026-12-27-chief-in-termos.md),
+    [docs/plans/2026-12-27-issue-queue.md](docs/plans/2026-12-27-issue-queue.md).
   - `crates/alacritty_terminal`: our fork, unmodified so far; see its `UPSTREAM.md` and record every change there
   - `scripts/`: `install.sh` (the one-line installer) and `package.sh`, used by `.github/workflows/release.yml`.
     Pushing a tag `v<version>` publishes a release on GitHub (`hugegene/termos`, public, MIT).
@@ -70,6 +77,11 @@ This applies to answers in chat and to everything in `docs/`.
   - `scripts/social-preview/`: `render.py` makes `docs/images/social-preview.png`, the site's `og:image` and the
     repo's GitHub preview (uploaded by hand), from a frame of `demo-short.gif`, `site/logo.svg` and `card.html`.
     Re-run it after re-recording the demo or changing the logo.
+  - `scripts/demo/chief.py` records `docs/images/chief-demo.gif`, the demo of `tos chief`: its poller finds a
+    pull request and an issue, and opens a Claude tab for each. GitHub is a stand-in inside the script; Claude
+    Code is the real one (`--stand-in` replaces it too, to try the tour). Re-run it after changing what the
+    poller logs or how its tabs start: `python3 scripts/demo/chief.py`. Plan:
+    [docs/plans/2026-12-27-chief-demo-gif.md](docs/plans/2026-12-27-chief-demo-gif.md).
   - `scripts/demo/`: `record.py` records the README's demos: `docs/images/demo-short.gif` (the top),
     `finder-demo.gif` (the full tour) and `finder-demo.webp`: attach, the finder, then Claude Code in a new tab.
     Re-run it after changing what the finder shows or its keys, with the user's media:
@@ -88,6 +100,9 @@ This applies to answers in chat and to everything in `docs/`.
     `TOS_UPDATE_DOCS=1 cargo test -p tos --bin tos cli_docs`.
   - The test `cli_docs_are_current` fails until you do.
   - New concepts that span commands (ids, JSON fields, events, config) go in `docs/cli.md`.
+- **`tos chief`'s tests:** `python3 -m unittest discover -s crates/tos/chief/tests -v` tests the script from a
+  copy in a temporary folder, with throwaway `tos` and zellij sessions. `crates/tos/tests/chief.rs` tests it as
+  `tos chief` runs it. From a `tos` pane, run both with `env -u TOS_SESSION -u TOS_PANE_ID`.
 - **End-to-end tests:** `crates/tos/tests/e2e.rs` runs `tos attach` in a pseudo-terminal and reads the screen back.
   - Tests use their own socket and state folders (`TOS_SOCKET_DIR`, `TOS_STATE_DIR`), never the user's sessions.
   - Socket paths must stay under about 100 bytes, so don't put sockets in the scratchpad.

@@ -364,7 +364,7 @@ read when a session starts, and by `tos action reload-config`. It uses zellij's 
 ```kdl
 keybinds {
     tab {
-        bind "p" { Run "prbot" "ls" { cwd "/home/me/claudehook"; direction "Down"; name "prbot"; }; SwitchToMode "Normal"; }
+        bind "p" { Run "tos" "chief" "ls" { direction "Down"; name "chief"; }; SwitchToMode "Normal"; }
     }
     shared_except "locked" {
         bind "Alt y" { WriteChars "make test"; Write 13; }
@@ -464,7 +464,8 @@ It subscribes with `tos subscribe --format json`, remembers pane titles from `pa
 `tos action set-status --id exit-watcher --ttl 30 "✗ make exited 2"`. On a `status_clicked` with that id, it
 clears the warning and runs `tos action go-to-tab-by-id`.
 
-For a full-size extension, see [prbot](https://github.com/hugegene/prbot). It watches GitHub for PRs that need
-you and opens a tab with Claude for each, in a background session it starts with `tos attach --create-background`.
+For a full-size extension, see `tos chief` ([guide](chief.md), source `crates/tos/chief/chief.py`), which comes
+with `tos`. It watches GitHub for PRs that need you and opens a tab with Claude for each, in the session you start
+it in, or in a background session it starts with `tos attach --create-background`.
 It finds its own tab through `TOS_PANE_ID` and `list-panes -j`. Because `tos` copied zellij's commands, the same
 script drives zellij too: only the program name and the pane variables change.

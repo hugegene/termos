@@ -43,6 +43,7 @@ Plain `tos` attaches to (or starts) the session.
 | [`tos agent`](agent.md) | Start Cursor's CLI (agent) with the docs pane's hook |
 | [`tos grok`](grok.md) | Start xAI's Grok Build (grok) with the docs pane's hook |
 | [`tos gemini`](gemini.md) | Start Google's Gemini CLI with the docs pane's hook |
+| [`tos chief`](chief.md) | Hand work to Claude tabs: watches GitHub and opens a tab for each pull request that needs you (it was prbot). A Python script inside tos; needs Python 3.9 or newer |
 | [`tos hook`](hook.md) | What an agent's hook runs after a tool call, with the call as JSON on stdin: shows the .md files it wrote in the docs pane. Prints nothing and never fails |
 
 ## `tos action …`

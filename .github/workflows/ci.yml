@@ -21,6 +21,8 @@ jobs:
       # The PDF and video previews' tests run poppler's tools and ffmpeg (they skip, saying so, without them).
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils ffmpeg
       - run: cargo test --workspace
+      # tos chief's script has its own tests. With the tos just built on PATH, its rounds on a real session run too.
+      - run: PATH="$PWD/target/debug:$PATH" python3 -m unittest discover -s crates/tos/chief/tests -v
 
   # Runs every test on an Apple Silicon Mac, the end-to-end ones included. `macos-latest` because GitHub
   # retires old images: `macos-14` was gone by 2026-11-10 and the job never started.
