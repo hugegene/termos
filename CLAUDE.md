@@ -84,8 +84,11 @@ This applies to answers in chat and to everything in `docs/`.
     [docs/plans/2026-12-27-chief-demo-gif.md](docs/plans/2026-12-27-chief-demo-gif.md).
   - `scripts/demo/`: `record.py` records the README's demos: `docs/images/demo-short.gif` (the top),
     `finder-demo.gif` (the full tour) and `finder-demo.webp`: attach, the finder, Claude Code in a new tab
-    writing a plan into `plans/`, the finder finding and copying lines of it for Claude, then each kind of file.
+    writing a plan into `plans/`, a word found and lines copied in the docs pane beside it and pasted into
+    Claude, the finder going into `plans/` and out, then each kind of file.
     It leaves out stretches of Claude's work that show your login name, and warns if it showed elsewhere.
+    It also draws the captions for `chief.py`: a caption too wide for one line wraps, and that animation's
+    caption bar is then two lines high.
     Re-run it after changing what the finder shows or its keys, with the user's media:
     `python3 scripts/demo/record.py --video ~/ghibli-video/output/full_v5_depth8/babyplayful_ghibli.mp4
     --image ~/ghibli-video/output/t2v/flying_baby.mp4`.

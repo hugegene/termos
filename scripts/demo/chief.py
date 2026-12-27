@@ -336,7 +336,16 @@ def claude_works(d, done, what, caption, shown=CLAUDE_SHOWN, timeout=420):
     start = d.now()
     d.captions.append((start, caption))
     at = len(d.captions) - 1
-    wait_until(done, f"Claude to finish {what}", timeout)
+    looked = [start]
+
+    def finished():
+        # A look at the screen about once a second: reading it is how record.py notices your login name on it.
+        if d.now() - looked[0] >= 1.0:
+            looked[0] = d.now()
+            d.screen()
+        return done()
+
+    wait_until(finished, f"Claude to finish {what}", timeout)
     time.sleep(1.0)  # its last lines are drawn
     factor = round((d.now() - start) / shown)
     if factor >= 2:
@@ -491,12 +500,13 @@ def main():
         for out in outs:
             out.parent.mkdir(parents=True, exist_ok=True)
             cuts = record.full_cuts(demo.fast, length)
-            record.make_animation(demo.raw, demo.captions, cuts, demo.snaps, length, size, out, demo.work)
+            bar = record.make_animation(demo.raw, demo.captions, cuts, demo.snaps, length, size, out, demo.work)
             shown = sum((min(b, length) - a) / f for a, b, f in cuts)
             print(f"{out}: {out.stat().st_size / 1e6:.1f} MB, {shown:.0f} s ({length:.0f} s recorded), "
-                  f"{size[0]}x{size[1] + record.CAPTION_H}")
+                  f"{size[0]}x{size[1] + bar}")
         for a, b, f in demo.fast:
             print(f"  sped up {f}x: {a:.1f}-{b:.1f} s")
+        record.warn_if_private(demo)
     server.shutdown()
 
 

@@ -142,6 +142,10 @@ noise at link-preview size. The old preview used the same picture, from the full
 **Changed 2026-12-27:** the short GIF was recorded again and has 100 frames. The same scene is now frame 98
 (33.7 s), which is `render.py`'s default.
 
+**Changed 2026-12-27, later:** recorded once more, with bigger captions: 108 frames, 832×630. The same scene
+is now frame 105 (32.1 s), `render.py`'s new default. The script finds the caption bar by its colour, so the
+taller bar needed no change: the frame is 832×579 after the crop.
+
 **Steps:**
 1. `scripts/social-preview/card.html` and `render.py`. Render the card, look at it, adjust.
 2. `README.md`: the logo, linked to `https://termos.ji-eeo.com/`, and the purple platforms badge.

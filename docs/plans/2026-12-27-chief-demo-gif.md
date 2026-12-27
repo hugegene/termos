@@ -4,6 +4,15 @@
 **Builds on:** [prbot moved into termos as `tos chief`](2026-12-27-chief-in-termos.md),
 [the issue queue](2026-12-27-issue-queue.md), [the README's demo recording](2026-11-13-finder-demo-gif.md)
 
+> **Changed 2026-12-27, later:** the captions are about one and a half times bigger (22-pixel words), at your
+> request for the README's animations. This demo's captions are too long for one line at that size, so they
+> wrap onto two, and its caption bar is 84 pixels high instead of 40: the GIF is 832×662. The captions' words
+> are unchanged. Recorded again for it: 67 seconds shown of 72 recorded, 832×662 pixels, 1.0 MB, with 4 of its
+> 14 captions on two lines. `chief.py` now also warns if your login name was on the screen, as `record.py`
+> does. Measured in
+> [how big the captions can be](../findings/2026-12-27-caption-size.md); decided in
+> [the finder demo's plan](2026-11-13-finder-demo-gif.md).
+
 ## Decision
 
 - **One GIF, `docs/images/chief-demo.gif`,** replaces the one recorded when `tos chief` was prbot. The README,
@@ -110,6 +119,12 @@ same commands. The site's section has the same title in place of "Extend it: …
   shows of the account is Claude Code's start line, "Sonnet 5.6 with low effort · Claude Max", and "Opus 5.6 ·
   Claude Max" in the tab where `tos claude` is typed. Folders show as
   `/tmp/tosdemo.…/home/…` or `~/…`.
+- **2026-12-27, later, the recording with the bigger captions** (`python3 scripts/demo/chief.py`, once, Claude
+  Code 2.1.358): frames looked at, one every 2 seconds. Claude found the same bug in the pull request and
+  waited before posting; the Claude in `~/tos-issues` wrote `todo/2026-12-27-1525-widgets-export-csv-empty.md`;
+  the issue's Claude fixed `export_csv()` in 12 seconds, shown at twice the speed. Nothing of yours shows, and
+  the script's new warning about your login name did not fire. See
+  [the finding](../findings/2026-12-27-docs-pane-copy-recording.md).
 - The poller's log says `issue queue: ~/tos-issues`, with a test for the `~` (`Issues` in `test_chief.py`).
 - Python tests, every class but `Zellij`: 51 pass. `cargo test -p tos --test chief`: 3 pass. `cargo fmt --check`:
   clean. `site/index.html`: every tag closed.

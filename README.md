@@ -14,7 +14,7 @@ jobs of your file manager, your file viewers and tmux: browse and preview files,
 keep sessions alive through reboots, and run AI coding agents side by side, all in one program. Its `tos chief` opens a Claude tab for each
 pull request that needs you and for each task in your own queue.
 
-![tos as a companion for Claude Code, in 35 seconds: a finder tab; tos claude in a new tab writing a plan into a folder, plans, which opens in the docs pane beside it; back in the finder, into the folder, where the plan is previewed; / finds a word in it, v, j and y copy the lines of that step, and Ctrl+Shift+v pastes them into Claude's prompt; then out of the folder: a web page shown as formatted text, a spreadsheet, a PDF page and a picture](docs/images/demo-short.gif)
+![tos as a companion for Claude Code, in 35 seconds: a finder tab; tos claude in a new tab writing a plan into a folder, plans, which opens in the docs pane beside it; in the docs pane, / finds a word of the plan, v, j and y copy the lines of that step, and Ctrl+Shift+v pastes them into Claude's prompt; back in the finder, into the folder, where the plan is previewed, and out again; then a web page shown as formatted text, a spreadsheet, a PDF page and a picture](docs/images/demo-short.gif)
 
 ```bash
 curl -fsSL https://github.com/hugegene/termos/releases/latest/download/install.sh | sh
@@ -25,7 +25,7 @@ tos attach           # start a session, or go back to the one running
 <details>
 <summary><b>Watch the full tour</b> (a minute and a half, with every key shown)</summary>
 
-![tos: attaching from a shell and opening a finder tab; tos claude in a new tab writing a plan into a folder, plans, which opens in the docs pane on the right; back in the finder, the arrow keys go into the folder and the plan is previewed, rendered; / finds a word in it, v, j and y copy the lines of that step, and Ctrl+Shift+v pastes them into Claude's prompt; then the finder goes back out of the folder and previews a web page as formatted text, a video frame, a Word document, a spreadsheet and its second sheet, Markdown, a PDF's text and pages, a CSV as a grid with cells selected and copied, and a picture](docs/images/finder-demo.gif)
+![tos: attaching from a shell and opening a finder tab; tos claude in a new tab writing a plan into a folder, plans, which opens in the docs pane on the right; in the docs pane, / finds a word of the plan, v, j and y copy the lines of that step, and Ctrl+Shift+v pastes them into Claude's prompt; back in the finder, the arrow keys go into the folder, where the plan is previewed, rendered, and out again; then the finder previews a web page as formatted text, a video frame, a Word document, a spreadsheet and its second sheet, Markdown, a PDF's text and pages, a CSV as a grid with cells selected and copied, and a picture](docs/images/finder-demo.gif)
 
 </details>
 

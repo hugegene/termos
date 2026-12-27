@@ -1,7 +1,10 @@
 # Plan: a demo animation for the README
 
-**Status:** recorded again 2026-12-27 (the fourth take is in `docs/images/`) · **Date:** 2026-11-13 · **Changed** (2026-11-13, 2026-11-21,
+**Status:** recorded once more (2026-12-27, the second request of the day), not committed · **Date:** 2026-11-13 · **Changed** (2026-11-13, 2026-11-21,
 2026-12-14 and 2026-12-27, at the user's request):
+- **2026-12-27, later:** the word is found and the lines are copied in the docs pane beside Claude, not in
+  the finder; the finder then goes into the folder to show the plan, and back out. The captions are about one
+  and a half times bigger. See "The copy is made in the docs pane, and the captions are bigger" below.
 - **2026-12-27:** the plan goes in a folder, `plans/`, and the finder walks into it. A word is found in the
   plan's preview, a few lines are selected from there and pasted into Claude. Then the finder goes back out of
   the folder and shows the other previews. Nothing is edited any more, because
@@ -94,7 +97,102 @@ ffmpeg and adds a caption bar. Each recording writes a GIF, `docs/images/finder-
 - **Claude's part varies from run to run.** Its code and reply differ, and so does how long it takes. The WebP in
   the repo is one run.
 
+## The copy is made in the docs pane, and the captions are bigger (2026-12-27, later)
+
+**Asked for by you,** after seeing the recording below: "the first gif, can do the search for keywords and copy
+text from the doc pane, then navigate the finder to find the plan, then navigate out to find the rest. make the
+captions bigger for the first and 2nd gif".
+
+**Decision:** the story keeps its parts and changes their order. One recording still gives the short GIF and
+the full tour, so both change.
+
+```
+ tab "2 bakery"                                               finder tab
+ ┌ claude ───────────────────┬ docs pane ─────────────────┐   ┌ file list ─────┬ preview ─────────────┐
+ │ ❯ Write a short plan in   │ ▾ plans/online-orders.md   │   │ ▸ plans    (5) │ online-orders.md     │
+ │   plans/online-orders.md  │ 1. …                       │   │   index.html   │ the plan, rendered   │
+ │ ⏺ Write(plans/…) ───(1)──▶│ 3. Set up [ordering]… (2)  │   │   …        (6) │                      │
+ │ ❯ 3. Set up ordering… ◀(4)│    v j j y            (3)  │   └────────────────┴──────────────────────┘
+ └───────────────────────────┴────────────────────────────┘
+ (1) Claude writes plans/online-orders.md; the docs pane opens with it, beside Claude
+ (2) Ctrl+p → Esc focuses the docs pane; / and a word of the plan find it; Enter keeps the match
+ (3) v selects the found line, j adds the rest of that step, y copies
+ (4) Ctrl+p ← Esc goes back to Claude; Ctrl+Shift+v pastes the lines into its prompt (not sent)
+ (5) Ctrl+t Tab goes to the finder; ↑ selects plans, → goes into it, and the plan is previewed, rendered
+ (6) ← goes back out of the folder; ↓ walks down the files: web page, spreadsheet, PDF, picture
+```
+
+| Scene | What happens | Short GIF | Full tour |
+|---|---|---|---|
+| shell | `tos attach`; `tos finder` opens a finder tab, on `index.html` | yes | yes |
+| Claude | `Ctrl+t` `n`; `tos claude`; the prompt; Claude writes `plans/online-orders.md`, sped up; the docs pane opens with it | yes | yes |
+| find, in the docs pane | `Ctrl+p` `→` `Esc` focuses the docs pane; `/` and a word; `Enter` keeps the match | yes | yes |
+| select and copy | `v` selects the found line, `j` adds the rest of the step, `y` copies | yes | yes |
+| paste | `Ctrl+p` `←` `Esc` goes back to Claude; `Ctrl+Shift+v` pastes into its prompt | yes | yes |
+| the plan in the finder | `Ctrl+t` `Tab` to the finder; `↑` selects `plans`; `→` goes in, and the plan shows rendered | yes | yes |
+| out of the folder | `←` goes back up to the bakery folder | yes | yes |
+| the other files | as in the table of the section below, from `index.html` on | as below | as below |
+
+**What changes in the script:**
+
+- **`word_to_find`** reads the docs pane's text instead of the finder preview's. The pane is about 38 columns
+  wide, so a step wraps over more lines there; the copy takes up to 8 lines instead of 4, so that it is still
+  the whole step.
+- **The finder's part is shorter:** it no longer focuses the preview, finds or copies; it goes in and out.
+- **`--no-claude`** has no docs pane, so it leaves out the find, the copy and the paste, as it left out the
+  paste before.
+- **The finder's own find and copy (`/`, `v`, `y` in its preview)** are no longer in the animations. They work
+  as before, and the README describes them.
+
+**Bigger captions** ([finding](../findings/2026-12-27-caption-size.md)):
+
+| | Until now | Now |
+|---|---|---|
+| Words | 15 px | 22 px |
+| Keys (in a box) | 14 px | 20 px |
+| Bar, one line of caption | 40 px | 52 px |
+| Bar, two lines (when a caption of that animation needs them) | not possible | 84 px |
+| Finder demos' size | 832×618 | 832×630 |
+
+- **A caption that is too wide wraps onto a second line,** and then the bar of that whole animation is two
+  lines high, so it never changes height while playing. Every caption of the finder demos is written to fit on
+  one line. Those of the `tos chief` demo need two.
+- **Which animations:** you said "the first and 2nd gif". In the README those are the short GIF and the full
+  tour, which come from this recording. On the site the second is the `tos chief` demo. `chief.py` draws its
+  captions with this script's code, so all three get the bigger captions and no page mixes two sizes; the
+  `tos chief` demo is recorded again for it
+  ([its plan](2026-12-27-chief-demo-gif.md)).
+
+**As recorded** ([finding](../findings/2026-12-27-docs-pane-copy-recording.md)), in one take:
+
+| | Short GIF (`demo-short.gif`) | Full tour (`finder-demo.gif`) |
+|---|---|---|
+| Shown | 34 s, 108 frames | 94 s, 285 frames (106 s recorded) |
+| Size | 832×630, 0.8 MB | 832×630, 1.2 MB (`finder-demo.webp`: 1.3 MB) |
+| Claude's writing | 18 s, shown 9 times faster | shown 3 times faster |
+
+- **The word found** in that take was "Choose", in the plan's second step. `v` and seven `j`s selected the
+  step's eight lines in the docs pane, and `y` copied them ("copied 262 characters").
+- **The paste** was folded by Claude Code into "[Pasted text #1 +7 lines]"; the second `Ctrl+Shift+v` unfolded
+  it, and the caption says so.
+- **Your login name** did not show in this take, so nothing was left out.
+- **The link-preview picture** (`docs/images/social-preview.png`) is rendered again, from frame 105 of the new
+  short GIF.
+
+**Steps** (all done):
+1. `record.py`: captions at the new sizes, wrapping, and the bar's height from the captions; `make_animation`
+   returns that height. `chief.py` prints it.
+2. `record.py`: `claude()` finds, copies and pastes in Claude's tab; the finder goes into the folder and out.
+3. Try it with `--no-claude`; record with Claude Code and your media; look at the frames.
+4. Record the `tos chief` demo again; look at the frames.
+5. `scripts/social-preview/render.py` again (the frame's number changes); the site's `height` attributes; the
+   README's and the site's descriptions.
+
 ## The plan in a folder, found and copied in the finder (2026-12-27)
+
+**Replaced in part, later the same day,** by the section above: the copy moved to the docs pane and the
+captions grew. The rest (the plan in a folder, the word picked from the screen, no editing, the login-name cut,
+the previews and their order) stands.
 
 **Decision:** one recording still gives the short GIF at the top of the README and the full tour. Both now tell
 this story, which you asked for:
