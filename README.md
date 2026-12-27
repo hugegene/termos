@@ -14,7 +14,11 @@ jobs of your file manager, your file viewers and tmux: browse and preview files,
 keep sessions alive through reboots, and run AI coding agents side by side, all in one program. Its `tos chief` opens a Claude tab for each
 pull request that needs you and for each task in your own queue.
 
-![tos as a companion for Claude Code, in 35 seconds: a finder tab; tos claude in a new tab writing a plan into a folder, plans, which opens in the docs pane beside it; in the docs pane, / finds a word of the plan, v, j and y copy the lines of that step, and Ctrl+Shift+v pastes them into Claude's prompt; back in the finder, into the folder, where the plan is previewed, and out again; then a web page shown as formatted text, a spreadsheet, a PDF page and a picture](docs/images/demo-short.gif)
+<p align="center">
+  <a href="https://www.youtube.com/shorts/ywo8SPe5G3o"><img src="docs/images/termos-reel-poster.jpg" width="360" alt="A video on YouTube, 54 seconds, with a voice-over: termos as the workspace for Claude Code. tos claude starts Claude Code, which writes a plan into a folder, plans; the plan opens in the docs pane beside it, where a few lines are selected and pasted back into Claude's prompt; tos finder opens the finder in a new tab, which goes into the folder, where the plan is previewed, and out again; the arrow moves down a web page, a video, a Word file, a spreadsheet, a PDF and a picture, each previewed; a slash filters the list by name; in a preview, a word is found and a PDF's pages are turned"></a>
+  <br>
+  <a href="https://www.youtube.com/shorts/ywo8SPe5G3o"><b>▶ Watch the video on YouTube</b></a> (54 seconds, with a voice-over)
+</p>
 
 ```bash
 curl -fsSL https://github.com/hugegene/termos/releases/latest/download/install.sh | sh
@@ -76,7 +80,11 @@ tab of its own, watches two things, and opens a Claude tab for each piece of wor
   the folder to work in, and the issues to solve before it, if any. Issues for different folders are solved at
   the same time, and issues for the same folder one at a time: the next one starts when you close the tab.
 
-[![tos chief start opens the poller's tab, where its log shows; a review is requested on pull request 2 and the poller opens the tab rev-2, where Claude reviews it and waits before posting; a Claude started in ~/tos-issues is told a task and writes it down as an issue file, shown beside it; the poller's log shows it opening a tab for the issue, where another Claude solves it; closing that tab moves the issue to done](docs/images/chief-demo.gif)](docs/chief.md)
+<p align="center">
+  <a href="https://www.youtube.com/shorts/DG4FdkNvbkk"><img src="docs/images/termos-chief-reel-poster.jpg" width="360" alt="A video on YouTube, 47 seconds, with a voice-over: tos chief start opens the poller's tab, where its log shows; a Claude started in ~/tos-issues is told two tasks and writes them down as issue files, one of which opens beside it; the poller opens a Claude tab for the first issue, where Claude solves it; closing that tab starts the next issue in a new tab; then a review is requested on pull request 2 and the poller opens the tab rev-2, where Claude reviews it and waits before posting"></a>
+  <br>
+  <a href="https://www.youtube.com/shorts/DG4FdkNvbkk"><b>▶ Watch the video on YouTube</b></a> (47 seconds, with a voice-over)
+</p>
 
 ```bash
 tos chief init     # writes ~/.config/termos/chief.env: set REPO_DIRS (your clones) and ISSUES_DIR (the issue folder)
@@ -252,10 +260,14 @@ Keys can run commands. Add zellij-style `bind` blocks to `~/.config/termos/confi
 ## Development
 
 - **Build:** `cargo build --release` gives `target/release/tos`. `CLAUDE.md` lists the tests and checks.
-- **Demo:** `python3 scripts/demo/record.py` records the GIFs above again, on a virtual display: the short
-  `docs/images/demo-short.gif`, the full tour `finder-demo.gif`, and `finder-demo.webp`. `--video` and `--image`
+- **Demo:** `python3 scripts/demo/record.py` records the full tour above again, on a virtual display:
+  `docs/images/finder-demo.gif` and `finder-demo.webp`, and a short cut of it, `demo-short.gif`, which the
+  link-preview picture is made from. `--video` and `--image`
   choose what the video and picture steps show. The Claude part needs Claude Code signed in; `--no-claude` leaves
   it out, and the script writes the plan itself. See `docs/plans/2026-11-13-finder-demo-gif.md` for what else it needs.
+- **Videos:** the two videos linked above are made by `scripts/demo/reel.py` and `scripts/demo/chief_reel.py`,
+  and are posted on YouTube. `python3 scripts/demo/poster.py` makes their pictures above from them. See
+  `docs/plans/2026-12-28-videos-on-readme-and-site.md`.
 - **Release:** set `version` in `Cargo.toml`, commit, then push a tag `v<version>`.
   `.github/workflows/release.yml` builds each target with `scripts/package.sh` and publishes the release
   with `scripts/install.sh`. See `docs/plans/2026-11-09-distribution.md`.

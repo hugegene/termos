@@ -6,7 +6,9 @@ It can also work through [a queue of your own issues](#the-issue-queue), Markdow
 
 ![tos chief start opens the poller's tab, where its log shows; a review is requested on pull request 2 and the poller opens the tab rev-2, where Claude reviews it and waits before posting; a Claude started in ~/tos-issues is told a task and writes it down as an issue file, shown beside it; the poller's log shows it opening a tab for the issue, where another Claude solves it; closing that tab moves the issue to done](images/chief-demo.gif)
 
-*Recorded by `scripts/demo/chief.py`, with a stand-in for GitHub and the real Claude Code.*
+*Recorded by `scripts/demo/chief.py`, with a stand-in for GitHub and the real Claude Code.* There is also
+[a 47-second video on YouTube](https://www.youtube.com/shorts/DG4FdkNvbkk), with a voice-over: two issues, each
+solved in a Claude tab of its own, then a review of a pull request.
 
 chief comes with `tos`: it is a Python script inside the `tos` program, which `tos chief` writes to `~/.local/share/termos/chief/` and runs. Until December 2026 it was a separate program, [prbot](https://github.com/hugegene/prbot). It drives tos the way any [extension](cli.md) does, through the command line, with commands such as `tos list-sessions`, `tos -s <session> action new-tab` and `tos -s <session> action rename-tab-by-id`. The tabs open in the tos session you start chief in, or, if you start it outside any session, in chief's own background session, `chief`.
 

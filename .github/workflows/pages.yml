@@ -1,5 +1,6 @@
-# Publishes site/ to https://termos.ji-eeo.com/, with the README's demo GIF and the social-preview image
-# copied in at deploy time. Plan: docs/plans/2026-11-13-github-pages.md.
+# Publishes site/ to https://termos.ji-eeo.com/, with the social-preview image copied in at deploy time.
+# The page's two videos play from YouTube, so no demo is copied in (docs/plans/2026-12-28-videos-on-readme-and-site.md).
+# Plan: docs/plans/2026-11-13-github-pages.md.
 name: Pages
 
 on:
@@ -7,7 +8,6 @@ on:
     branches: [main]
     paths:
       - "site/**"
-      - "docs/images/demo-short.gif"
       - "docs/images/social-preview.png"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
@@ -33,7 +33,7 @@ jobs:
         run: |
           mkdir -p _site
           cp -r site/. _site/
-          cp docs/images/demo-short.gif docs/images/social-preview.png _site/
+          cp docs/images/social-preview.png _site/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

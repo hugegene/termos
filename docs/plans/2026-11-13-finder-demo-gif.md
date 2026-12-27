@@ -1,7 +1,11 @@
 # Plan: a demo animation for the README
 
 **Status:** recorded once more (2026-12-27, the second request of the day), not committed · **Date:** 2026-11-13 · **Changed** (2026-11-13, 2026-11-21,
-2026-12-14 and 2026-12-27, at the user's request):
+2026-12-14, 2026-12-27 and 2026-12-28, at the user's request):
+- **2026-12-28:** the short GIF, `docs/images/demo-short.gif`, is no longer at the top of the README or on the
+  site: [the companion video](2026-12-21-reel-and-short.md) is there, by its address on YouTube
+  ([plan](2026-12-28-videos-on-readme-and-site.md)). `record.py` still makes the short GIF, because the
+  link-preview picture is made from a frame of it. The full tour is unchanged.
 - **2026-12-27, later:** the word is found and the lines are copied in the docs pane beside Claude, not in
   the finder; the finder then goes into the folder to show the plan, and back out. The captions are about one
   and a half times bigger. See "The copy is made in the docs pane, and the captions are bigger" below.

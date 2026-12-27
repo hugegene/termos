@@ -73,17 +73,19 @@ This applies to answers in chat and to everything in `docs/`.
   - `scripts/`: `install.sh` (the one-line installer) and `package.sh`, used by `.github/workflows/release.yml`.
     Pushing a tag `v<version>` publishes a release on GitHub (`hugegene/termos`, public, MIT).
   - `site/`: the GitHub Pages site (`https://termos.ji-eeo.com/`), one page with the one-line install.
-    `.github/workflows/pages.yml` deploys it, copying in `docs/images/demo-short.gif` and `social-preview.png`.
+    `.github/workflows/pages.yml` deploys it, copying in `docs/images/social-preview.png`. Its two demos are
+    the two marketing videos, played from YouTube in the page (see `poster.py` below).
   - `scripts/social-preview/`: `render.py` makes `docs/images/social-preview.png`, the site's `og:image` and the
     repo's GitHub preview (uploaded by hand), from a frame of `demo-short.gif`, `site/logo.svg` and `card.html`.
     Re-run it after re-recording the demo or changing the logo.
-  - `scripts/demo/chief.py` records `docs/images/chief-demo.gif`, the demo of `tos chief`: its poller finds a
+  - `scripts/demo/chief.py` records `docs/images/chief-demo.gif`, the demo of `tos chief` in `docs/chief.md`: its poller finds a
     pull request and an issue, and opens a Claude tab for each. GitHub is a stand-in inside the script; Claude
     Code is the real one (`--stand-in` replaces it too, to try the tour). Re-run it after changing what the
     poller logs or how its tabs start: `python3 scripts/demo/chief.py`. Plan:
     [docs/plans/2026-12-27-chief-demo-gif.md](docs/plans/2026-12-27-chief-demo-gif.md).
-  - `scripts/demo/`: `record.py` records the README's demos: `docs/images/demo-short.gif` (the top),
-    `finder-demo.gif` (the full tour) and `finder-demo.webp`: attach, the finder, Claude Code in a new tab
+  - `scripts/demo/`: `record.py` records the README's full tour, `docs/images/finder-demo.gif`, with
+    `finder-demo.webp` and a short cut, `demo-short.gif` (shown nowhere since 2026-12-28; the social preview
+    is made from a frame of it): attach, the finder, Claude Code in a new tab
     writing a plan into `plans/`, a word found and lines copied in the docs pane beside it and pasted into
     Claude, the finder going into `plans/` and out, then each kind of file.
     It leaves out stretches of Claude's work that show your login name, and warns if it showed elsewhere.
@@ -103,6 +105,13 @@ This applies to answers in chat and to everything in `docs/`.
     with `reel.py`'s camera and voice. `--take DIR` keeps the recording (now in `dist/termos-chief-reel-take/`),
     and `--stand-in` replaces Claude Code, as in `chief.py`. Plan:
     [docs/plans/2026-12-27-chief-reel.md](docs/plans/2026-12-27-chief-reel.md).
+    The two videos are the demos at the top and under "tos chief" of the README and of the site, by their
+    addresses on YouTube: the site plays each in a YouTube player, and the README, which can't hold a player,
+    shows a picture of each that is a link. `poster.py` makes those pictures,
+    `docs/images/termos-reel-poster.jpg` and `termos-chief-reel-poster.jpg`, from the files in `dist/`. After
+    making a video again, run `python3 scripts/demo/poster.py`; after posting it again, change its address in
+    `README.md`, `site/index.html` and `docs/chief.md`, because a new upload has a new one. Plan:
+    [docs/plans/2026-12-28-videos-on-readme-and-site.md](docs/plans/2026-12-28-videos-on-readme-and-site.md).
 - **Build and test:** `cargo build`, `cargo test --workspace`,
   `cargo clippy --no-deps -p tos -p finder-core --all-targets -- -D warnings`, `cargo deny check licenses`.
   - Format with `cargo fmt -p tos -p finder-core`, never `cargo fmt --all`: that rewraps the

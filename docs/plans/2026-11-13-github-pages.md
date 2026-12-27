@@ -1,6 +1,6 @@
 # Plan: a GitHub Pages site for termos, featuring the one-line install
 
-**Status:** done, live at https://termos.ji-eeo.com/ since 2026-12-21, before that at https://hugegene.github.io/termos/,
+**Status:** done (the two demos are YouTube players since 2026-12-28: see **Changed 2026-12-28**, at the end), live at https://termos.ji-eeo.com/ since 2026-12-21, before that at https://hugegene.github.io/termos/,
 which now redirects there (see **Changed 2026-12-21** and **Built**, at the end) · **Date:** 2026-11-13 · **Asked by:** the user ("create a github page, feature the one
 liner download") · **Part of:** [the marketing plan](2026-11-13-marketing.md) (layer 3, "stay findable")
 
@@ -149,3 +149,10 @@ The site is also set as the repo's homepage.
 - `http://termos.ji-eeo.com/` now returns `301 Moved Permanently` to `https://termos.ji-eeo.com/`. The 200 in the
   finding was the setting still propagating.
 - Not done: Search Console (user).
+
+## Changed 2026-12-28: the page's two demos are YouTube players
+
+At the user's request, the two marketing videos take the place of the two GIFs on the page
+([plan](2026-12-28-videos-on-readme-and-site.md)). Each plays in the page, in an upright YouTube player.
+`pages.yml` no longer copies `docs/images/demo-short.gif` into the site, so where this plan says "two images"
+are copied in, it is now one, `social-preview.png`.

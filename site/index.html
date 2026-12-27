@@ -86,8 +86,10 @@
   .buttons a.primary:hover { background: var(--purple-hover); border-color: var(--purple-hover); }
 
   .shot { margin: 36px auto 8px; text-align: center; }
-  .shot img { width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--term-border);
-              background: var(--term-bg); box-shadow: 0 10px 30px var(--shadow); }
+  /* A YouTube player for an upright video, 9 wide to 16 high: 360×640, narrower on a narrow phone. */
+  .shot iframe { display: block; width: min(100%, 360px); height: auto; aspect-ratio: 9 / 16; margin: 0 auto;
+                 border: 1px solid var(--term-border); border-radius: 10px; background: var(--term-bg);
+                 box-shadow: 0 10px 30px var(--shadow); }
   .shot p { color: var(--muted); font-size: 14px; margin: 10px 0 0; }
 
   section { padding: 34px 0 6px; }
@@ -155,9 +157,11 @@
 
 <main class="wrap">
   <div class="shot">
-    <img src="demo-short.gif" width="832" height="630" loading="eager"
-         alt="termos as a companion for Claude Code, in 35 seconds: a finder tab; tos claude in a new tab writing a plan into a folder, plans, which opens in the docs pane beside it; in the docs pane, / finds a word of the plan, v, j and y copy the lines of that step, and Ctrl+Shift+v pastes them into Claude's prompt; back in the finder, into the folder, where the plan is previewed, and out again; then a web page shown as formatted text, a spreadsheet, a PDF page and a picture">
-    <p><code>tos claude</code> writes a plan, which opens in the docs pane beside it: find a word there, copy a few lines and paste them back to Claude. Then the finder goes into the plan's folder and previews a web page, a spreadsheet, a PDF and a picture.</p>
+    <iframe src="https://www.youtube-nocookie.com/embed/ywo8SPe5G3o" width="360" height="640"
+            title="Video, 54 seconds, with a voice-over: Claude Code writes a plan, and termos opens it right beside it"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+    <p>In 54 seconds: <code>tos claude</code> writes a plan, which opens in the docs pane beside it, where a few lines are copied and pasted back to Claude. Then <code>tos finder</code> opens the finder, which goes into the plan's folder and previews a web page, a video, a Word file, a spreadsheet, a PDF and a picture. <a href="https://www.youtube.com/shorts/ywo8SPe5G3o">Watch it on YouTube</a></p>
   </div>
 
   <section>
@@ -193,8 +197,11 @@
       <strong>GitHub, every minute:</strong> when a pull request needs you, it opens a tos tab with Claude Code in your clone of the repo and gives it a one-line instruction, such as <code>/review</code>. Claude waits for you before posting.
       <strong>A folder of issues, every 5 seconds:</strong> one Markdown file for each task, naming the folder to work in. It opens a Claude tab for one issue in each folder at a time, and starts that folder's next issue when you close the tab.</p>
     <div class="shot">
-      <a href="https://github.com/hugegene/termos/blob/main/docs/chief.md"><img src="https://raw.githubusercontent.com/hugegene/termos/main/docs/images/chief-demo.gif" width="832" height="662" loading="lazy"
-         alt="tos chief start opens the poller's tab, where its log shows; a review is requested on pull request 2 and the poller opens the tab rev-2, where Claude reviews it and waits before posting; a Claude started in ~/tos-issues is told a task and writes it down as an issue file, shown beside it; the poller's log shows it opening a tab for the issue, where another Claude solves it; closing that tab moves the issue to done"></a>
+      <iframe src="https://www.youtube-nocookie.com/embed/DG4FdkNvbkk" width="360" height="640" loading="lazy"
+              title="Video, 47 seconds, with a voice-over: hand Claude Code your tasks and pull requests with tos chief"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+              referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+      <p>In 47 seconds: two issues, each solved in a Claude tab of its own, then a review of a pull request. <a href="https://www.youtube.com/shorts/DG4FdkNvbkk">Watch it on YouTube</a></p>
       <p><a href="https://github.com/hugegene/termos/blob/main/docs/chief.md">The tos chief guide</a> · tos chief is an ordinary program that drives tos through its command line: build your own with
          <a href="https://github.com/hugegene/termos/blob/main/docs/cli.md">the tos CLI</a></p>
     </div>

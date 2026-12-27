@@ -17,6 +17,11 @@
 > ([plan](2026-12-27-poller-tab-named-tos-chief.md)). Where this plan says the `poller` tab, the tab bar now
 > shows `tos-chief`. Recorded again for it: 65 seconds shown of 70 recorded, 832×662 pixels, 1.0 MB.
 
+> **Changed 2026-12-28:** the README and the site no longer show this GIF. At your request each shows
+> [the `tos chief` video](2026-12-27-chief-reel.md) in its place, by its address on YouTube
+> ([plan](2026-12-28-videos-on-readme-and-site.md)). `docs/chief.md` still shows the GIF, so the file and
+> `scripts/demo/chief.py` stay.
+
 ## Decision
 
 - **One GIF, `docs/images/chief-demo.gif`,** replaces the one recorded when `tos chief` was prbot. The README,
