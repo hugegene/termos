@@ -11,7 +11,8 @@
 
 termos (`tos`), short for terminal OS, is a terminal workspace with a terminal file finder built in. It does the
 jobs of your file manager, your file viewers and tmux: browse, preview and edit files, keep sessions alive through
-reboots, and run AI coding agents side by side, all in one program.
+reboots, and run AI coding agents side by side, all in one program. Its `tos chief` opens a Claude tab for each
+pull request that needs you and for each task in your own queue.
 
 ![tos as a companion for Claude Code, in 33 seconds: a finder tab; tos claude in a new tab writing plan.md, which opens in the docs pane beside it; lines copied from the docs pane and pasted into Claude's prompt; back in the finder, / finds plan.md; then a web page edited in Neovim, a PDF page and a picture](docs/images/demo-short.gif)
 
@@ -61,8 +62,26 @@ file it writes in its folder, such as a plan, opens in a docs pane on the right 
 repository's other Markdown files. `tos` also asks the agent to explain with diagrams and worked examples
 ([how](docs/cli.md#agents-and-the-docs-pane)).
 
-`tos chief` goes further: its poller opens a Claude tab for each GitHub pull request that needs you, and for each
-issue in a queue of your own tasks, one at a time ([guide](docs/chief.md)).
+## tos chief: Claude tabs for your pull requests and issues
+
+`tos chief` hands work to Claude without you starting each session ([guide](docs/chief.md)). Its poller runs in a
+tab of its own, watches two things, and opens a Claude tab for each piece of work it finds:
+
+- **GitHub, every minute:** a pull request that needs you. Your review is requested, the author replied to your
+  review, reviewers commented on your own pull request, or you were mentioned. Claude starts in your clone of the
+  repository, and waits for you before posting or pushing.
+- **A folder of issues, every 5 seconds:** one Markdown file for each task, written by you or by Claude, naming
+  the folder to work in. They are solved one at a time: the next one starts when you close the tab.
+
+[![tos chief start opens the poller's tab, where its log shows; a review is requested on pull request 2 and the poller opens the tab rev-2, where Claude reviews it and waits before posting; an issue file appears in ~/tos-issues/todo and the poller opens a tab for it, where Claude solves it; closing that tab moves the issue to done](docs/images/chief-demo.gif)](docs/chief.md)
+
+```bash
+tos chief init     # writes ~/.config/termos/chief.env: set REPO_DIRS (your clones) and ISSUES_DIR (the issue folder)
+tos chief start    # the poller, in a tab of the session you type it in
+```
+
+It comes with `tos`, and needs Python 3.9 or newer, the [GitHub CLI](https://cli.github.com) logged in, and
+Claude Code.
 
 ## Install
 
@@ -209,24 +228,7 @@ and a section per slide. Old `.doc` and `.ppt` files aren't read.
 **Extending `tos`** works through the same command line, from any language; there are no plugins. See
 [docs/cli.md](docs/cli.md) for the overview and [docs/cli/](docs/cli/README.md) for a page per command.
 
-**Example: `tos chief`** ([guide](docs/chief.md)) is a full-size extension that comes with `tos`: a Python
-script that drives `tos` through these same commands. Its poller runs in a tab of its own, watches two things, and
-opens a Claude tab for each piece of work it finds:
-
-- **GitHub, every minute:** a pull request that needs you. Your review is requested, the author replied to your
-  review, reviewers commented on your own pull request, or you were mentioned. Claude starts in your clone of the
-  repository, and waits for you before posting or pushing.
-- **A folder of issues, every 5 seconds:** one Markdown file for each task, written by you or by Claude, naming
-  the folder to work in. They are solved one at a time: the next one starts when you close the tab.
-
-[![tos chief start opens the poller's tab, where its log shows; a review is requested on pull request 2 and the poller opens the tab rev-2, where Claude reviews it and waits before posting; an issue file appears in ~/tos-issues/todo and the poller opens a tab for it, where Claude solves it; closing that tab moves the issue to done](docs/images/chief-demo.gif)](docs/chief.md)
-
-```bash
-tos chief init     # writes ~/.config/termos/chief.env: set REPO_DIRS (your clones) and ISSUES_DIR (the issue folder)
-tos chief start    # the poller, in a tab of the session you type it in
-```
-
-It needs Python 3.9 or newer, the [GitHub CLI](https://cli.github.com) logged in, and Claude Code.
+`tos chief` is built this way: a Python script inside `tos` that drives it through these same commands.
 
 The commands an extension uses:
 

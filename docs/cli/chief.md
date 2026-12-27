@@ -3,7 +3,7 @@
 
 # `tos chief`
 
-Hand work to Claude tabs: watches GitHub and opens a tab for each pull request that needs you (it was prbot). A Python script inside tos; needs Python 3.9 or newer
+Hand work to Claude tabs: its poller opens one for each pull request that needs you, and for each issue in your queue of tasks, one at a time (it was prbot). A Python script inside tos; needs Python 3.9 or newer
 
 ```
 tos chief [ARGS]...

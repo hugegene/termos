@@ -188,15 +188,14 @@
   </section>
 
   <section id="chief">
-    <h2>Extend it: tos chief, a poller for pull requests and issues</h2>
-    <p class="lead">Extensions are ordinary programs, in any language, that drive tos through its command line: no plugins.
-      <a href="https://github.com/hugegene/termos/blob/main/docs/chief.md"><code>tos chief</code></a>, which comes with tos, is one. Its poller runs in a tab of its own and watches two things.
+    <h2>tos chief: Claude tabs for your pull requests and issues</h2>
+    <p class="lead"><a href="https://github.com/hugegene/termos/blob/main/docs/chief.md"><code>tos chief</code></a> comes with tos, and hands work to Claude Code without you starting each session. Its poller runs in a tab of its own and watches two things.
       <strong>GitHub, every minute:</strong> when a pull request needs you, it opens a tos tab with Claude Code in your clone of the repo and gives it a one-line instruction, such as <code>/review</code>. Claude waits for you before posting.
       <strong>A folder of issues, every 5 seconds:</strong> one Markdown file for each task, naming the folder to work in. It opens a Claude tab for one issue at a time, and starts the next when you close that tab.</p>
     <div class="shot">
       <a href="https://github.com/hugegene/termos/blob/main/docs/chief.md"><img src="https://raw.githubusercontent.com/hugegene/termos/main/docs/images/chief-demo.gif" width="832" height="618" loading="lazy"
          alt="tos chief start opens the poller's tab, where its log shows; a review is requested on pull request 2 and the poller opens the tab rev-2, where Claude reviews it and waits before posting; an issue file appears in ~/tos-issues/todo and the poller opens a tab for it, where Claude solves it; closing that tab moves the issue to done"></a>
-      <p><a href="https://github.com/hugegene/termos/blob/main/docs/chief.md">The tos chief guide</a> · build your own with
+      <p><a href="https://github.com/hugegene/termos/blob/main/docs/chief.md">The tos chief guide</a> · tos chief is an ordinary program that drives tos through its command line: build your own with
          <a href="https://github.com/hugegene/termos/blob/main/docs/cli.md">the tos CLI</a></p>
     </div>
   </section>

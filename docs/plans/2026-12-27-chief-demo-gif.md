@@ -79,6 +79,12 @@ takes more than twice the 6 seconds it allows.
 7. `docs/chief.md`: the note under the image, "recorded when chief was a separate program", goes.
 8. `CLAUDE.md`: `scripts/demo/chief.py` in the layout, with how to re-run it.
 
+**Changed 2026-12-27, after the first commit, at your request:** `tos chief` is a feature of its own, not an
+example under "Extending". The README has a section "tos chief: Claude tabs for your pull requests and
+issues" before "Install", with the GIF; "Extending" keeps one sentence saying `tos chief` is built on the
+same commands. The site's section has the same title in place of "Extend it: …". `tos --help` and
+`docs/cli.md` describe it the same way.
+
 ## Checked (2026-12-27)
 
 - `python3 scripts/demo/chief.py --stand-in`: the tour runs to the end; the frames show each scene.
