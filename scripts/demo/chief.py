@@ -120,8 +120,7 @@ repo: ~/widgets
 the rows as CSV: a header line, then one line for each row.
 '''
 
-SETTINGS = f'''MUX=tos
-GH_USER={LOGIN}
+SETTINGS = f'''GH_USER={LOGIN}
 REPO_DIRS=acme/widgets=~/widgets
 ISSUES_DIR=~/tos-issues
 POLL_SECS=3

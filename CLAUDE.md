@@ -112,7 +112,7 @@ This applies to answers in chat and to everything in `docs/`.
   - The test `cli_docs_are_current` fails until you do.
   - New concepts that span commands (ids, JSON fields, events, config) go in `docs/cli.md`.
 - **`tos chief`'s tests:** `python3 -m unittest discover -s crates/tos/chief/tests -v` tests the script from a
-  copy in a temporary folder, with throwaway `tos` and zellij sessions. `crates/tos/tests/chief.rs` tests it as
+  copy in a temporary folder, with throwaway `tos` sessions. `crates/tos/tests/chief.rs` tests it as
   `tos chief` runs it. From a `tos` pane, run both with `env -u TOS_SESSION -u TOS_PANE_ID`.
 - **End-to-end tests:** `crates/tos/tests/e2e.rs` runs `tos attach` in a pseudo-terminal and reads the screen back.
   - Tests use their own socket and state folders (`TOS_SOCKET_DIR`, `TOS_STATE_DIR`), never the user's sessions.

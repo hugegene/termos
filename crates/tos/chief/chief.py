@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tos chief: watch GitHub for PRs that need you and open a Claude tab for each, in tos or zellij (MUX).
+"""tos chief: watch GitHub for PRs that need you and open a Claude tab for each, in a tos session.
 
   rev-N    your review was requested                 -> "Review PR #N."
   rerev-N  re-requested, or the author replied to you -> check your comments are resolved
@@ -102,7 +102,7 @@ DONE_CLAUSE = (' When I say "close the tab", run {chief} done after everything e
 # ---------------------------------------------------------------- config / log
 
 def load_config():
-    cfg = {"GH_USER": "", "POLL_SECS": "60", "MAX_JOBS": "3", "LAG_SECS": "300", "MUX": "auto", "SESSION": "",
+    cfg = {"GH_USER": "", "POLL_SECS": "60", "MAX_JOBS": "3", "LAG_SECS": "300", "MUX": "", "SESSION": "",
            "ZELLIJ_SESSION": "", "CLAUDE_MODEL": "", "NTFY_TOPIC": "", "IGNORE_AUTHORS": "Copilot",
            "PERMISSION_MODE": "auto", "REPO_DIRS": "", "CLOSE_GRACE_SECS": "15", "CLAUDE_EFFORT": "",
            "ISSUES_DIR": "", "ISSUE_POLL_SECS": "5"}
@@ -121,117 +121,87 @@ def load_config():
 
 
 CFG = load_config()
-# The multiplexer chief drives. Both take the same commands; only the program and the variables it sets in each
-# pane differ: (the pane's id, the session's name).
-MUXES = {"tos": ("TOS_PANE_ID", "TOS_SESSION"), "zellij": ("ZELLIJ_PANE_ID", "ZELLIJ_SESSION_NAME")}
+# chief opens its tabs in tos. The variables tos sets in each pane: the pane's id, and its session's name.
+PANE_VAR, SESSION_VAR = "TOS_PANE_ID", "TOS_SESSION"
 OWN_SESSION = "chief"  # chief's own session, for start typed outside any session
-STARTED_FILE = os.path.join(STATE_DIR, "started")  # where start put the poller: multiplexer, then session
+STARTED_FILE = os.path.join(STATE_DIR, "started")  # where start put the poller: "tos", then the session
 POLL_LOCK = os.path.join(STATE_DIR, "poller.lock")  # held while a poller runs, so a second one stops at once
-MUX_SETTING = CFG["MUX"].strip().lower() or "auto"
-if MUX_SETTING not in (*MUXES, "auto"):
-    sys.exit(f"tos chief: MUX={CFG['MUX']} in {CONFIG_NAME}; use auto, tos or zellij")
+
+
+def old_mux_setting(value):
+    """What to say about the MUX line of a settings file, or None when there's nothing to say. Until tos 0.4.22
+    chief could open its tabs in zellij too, and MUX chose. A line that asks for tos, or leaves it to chief, means
+    what chief does anyway. Any other stops chief, so the tabs don't open where you aren't looking for them."""
+    if value.strip().lower() in ("", "auto", "tos"):
+        return None
+    return (f"MUX={value} in {CONFIG_NAME}, but chief only opens its tabs in tos now. "
+            f"Remove that line from {CONFIG_FILE}")
+
+
+if old_mux_setting(CFG["MUX"]):
+    sys.exit(f"tos chief: {old_mux_setting(CFG['MUX'])}")
 SESSION_SETTING = (CFG["SESSION"] or CFG["ZELLIJ_SESSION"]).strip() or "auto"  # ZELLIJ_SESSION: its old name
-NO_MUX = (f"can't tell whether to use tos or zellij (MUX=auto in {CONFIG_NAME}). Run {CHIEF} start inside the "
-          "one you want, or set MUX=tos or MUX=zellij")
-# Where chief works. Decided at the end of this file (use(choose())), once the helpers it needs are defined.
-MUX = SESSION = PANE_VAR = SESSION_VAR = None
+# The tos session chief works in. Decided at the end of this file (use(choose())), once the helpers it needs
+# are defined.
+SESSION = None
 OWNED = True  # chief may start and delete SESSION: its own, or one named in chief.env. Never one of your panes'.
-WHY = ""  # how MUX and SESSION were chosen, for start and check
-
-
-def pane_mux():
-    """The multiplexer whose pane this runs in, from the pane's variables. None outside both, and inside both (one
-    started in a pane of the other), because which one is the inner one can't be told."""
-    inside = [name for name, names in MUXES.items() if all(os.environ.get(v) for v in names)]
-    return inside[0] if len(inside) == 1 else None
+WHY = ""  # how SESSION was chosen, for start and check
 
 
 def pane_session():
-    """The session of the pane this runs in, or None (outside both, or inside both)."""
-    here = pane_mux()
-    return os.environ.get(MUXES[here][1]) if here else None
+    """The tos session of the pane this runs in, from the pane's variables, or None outside tos."""
+    pane, session = os.environ.get(PANE_VAR), os.environ.get(SESSION_VAR)
+    return session if pane and session else None
 
 
 def started():
-    """(multiplexer, session) where start last put the poller, or (None, None). A file from before sessions
-    were remembered has only the multiplexer, and then the session was chief's own."""
+    """The session where start last put the poller, or None. The file's first line names the program, which is
+    tos: a file that names zellij, from when chief opened its tabs there too, is ignored. A file from before
+    sessions were remembered has only that line, and then the session was chief's own."""
     try:
         with open(STARTED_FILE) as f:
             lines = [line.strip() for line in f.read().splitlines()]
     except OSError:
-        return None, None
-    if not lines or lines[0] not in MUXES:
-        return None, None
-    return lines[0], (lines[1] if len(lines) > 1 and lines[1] else OWN_SESSION)
+        return None
+    if not lines or lines[0] != "tos":
+        return None
+    return lines[1] if len(lines) > 1 and lines[1] else OWN_SESSION
 
 
-def mux_program(name):
-    """The program for `name` (tos or zellij), or None if it isn't installed. Started by `tos chief`, tos is that
-    tos, on PATH or not."""
-    return TOS if name == "tos" and TOS else shutil.which(name)
+def tos_program():
+    """The tos program, or None if there's none. Started by `tos chief`, it is that tos, on PATH or not."""
+    return TOS or shutil.which("tos")
 
 
-def running_sessions(name):
-    """The sessions of `name` (tos or zellij) that are running, not exited; none if it isn't installed."""
-    if not mux_program(name):
+def running_sessions():
+    """The tos sessions that are running, not exited; none if tos isn't installed."""
+    if not tos_program():
         return []
-    r = run_mux(name, "list-sessions", "-n")
+    r = run_tos("list-sessions", "-n")
     return [line.split()[0] for line in r.stdout.splitlines() if line.split() and "EXITED" not in line]
 
 
-def installed_mux():
-    """The only multiplexer installed, or None (neither, or both)."""
-    found = [name for name in MUXES if mux_program(name)]
-    return found[0] if len(found) == 1 else None
-
-
-Choice = collections.namedtuple("Choice", "mux session owned why")
+Choice = collections.namedtuple("Choice", "session owned why")
 
 
 def choose(for_start=False):
-    """Where chief works. Settings in chief.env always win. With auto, in this order: where start last put
-    the poller (except for start itself), the pane this runs in, then chief's own session, outside any session.
-    There, MUX=auto takes the multiplexer whose chief session is running, else the only one installed."""
-    old_mux, old_session = (None, None) if for_start else started()
-    here, here_session = pane_mux(), pane_session()
-    remembered = "where start put it"
-    if MUX_SETTING != "auto":
-        name, mux_why = MUX_SETTING, f"MUX={MUX_SETTING} in {CONFIG_NAME}"
-    elif old_mux:
-        name, mux_why = old_mux, remembered
-    elif here:
-        name, mux_why = here, f"you're in a {here} pane"
-    else:
-        with_own = [m for m in MUXES if OWN_SESSION in running_sessions(m)]
-        if len(with_own) == 1:
-            name, mux_why = with_own[0], f"its session is running in {with_own[0]}"
-        else:
-            name, mux_why = installed_mux(), "the only multiplexer installed"
-        if name is None:
-            return Choice(None, None, True, "MUX=auto")
+    """The tos session chief works in. SESSION in chief.env always wins. With auto, in this order: where start
+    last put the poller (except for start itself), the session of the pane this runs in, then chief's own
+    session, outside any session."""
+    old = None if for_start else started()
+    here = pane_session()
     if SESSION_SETTING != "auto":
-        session, owned, session_why = SESSION_SETTING, True, f"SESSION={SESSION_SETTING} in {CONFIG_NAME}"
-    elif old_mux == name:
-        session, owned, session_why = old_session, old_session == OWN_SESSION, remembered
-    elif name == here and here_session:
-        session, owned, session_why = here_session, here_session == OWN_SESSION, "you're in it"
-    else:
-        session, owned, session_why = OWN_SESSION, True, "outside any session, so chief's own"
-    if session_why == "you're in it" and mux_why.startswith("you're in"):
-        why = session_why  # both from your pane
-    elif mux_why == session_why:
-        why = mux_why
-    elif session_why.startswith("outside"):
-        why = f"{session_why}; {mux_why}"
-    else:
-        why = f"{mux_why}; {session_why}"
-    return Choice(name, session, owned, why)
+        return Choice(SESSION_SETTING, True, f"SESSION={SESSION_SETTING} in {CONFIG_NAME}")
+    if old:
+        return Choice(old, old == OWN_SESSION, "where start put it")
+    if here:
+        return Choice(here, here == OWN_SESSION, "you're in it")
+    return Choice(OWN_SESSION, True, "outside any session, so chief's own")
 
 
 def use(choice):
-    global MUX, SESSION, PANE_VAR, SESSION_VAR, OWNED, WHY
-    MUX, SESSION, OWNED, WHY = choice.mux, choice.session, choice.owned, choice.why
-    PANE_VAR, SESSION_VAR = MUXES[MUX] if MUX else (None, None)
+    global SESSION, OWNED, WHY
+    SESSION, OWNED, WHY = choice
 
 
 TOS_API = 2  # the oldest tos extension API chief works with: TOS_PANE_ID and TOS_SESSION came in API 2
@@ -561,34 +531,27 @@ def discover(state):
     return list(found.values())
 
 
-# ---------------------------------------------------------------- tos or zellij
+# ---------------------------------------------------------------- tos
 
-# The variables a pane of either multiplexer has. They're left out when chief runs one, so its session doesn't
-# depend on where you typed start, and its tabs don't inherit the pane you typed it in. chief always names
-# the session (-s), so it never needs them.
-PANE_VARS = {v for names in MUXES.values() for v in names} | {"ZELLIJ"}
+# The variables the pane you type in may have: tos's, or zellij's if it is a zellij pane. They're left out when
+# chief runs tos, so its session doesn't depend on where you typed start, and its tabs don't inherit the pane
+# you typed it in. chief always names the session (-s), so it never needs them.
+PANE_VARS = {PANE_VAR, SESSION_VAR, "ZELLIJ", "ZELLIJ_PANE_ID", "ZELLIJ_SESSION_NAME"}
 
 
-def run_mux(name, *args):
-    """Runs `name` (tos or zellij) without the Claude variables or your pane's, so neither reaches its panes."""
+def run_tos(*args):
+    """Runs tos without the Claude variables or your pane's, so neither reaches its panes."""
     env = {k: v for k, v in clean_env().items() if k not in PANE_VARS}
-    return subprocess.run([mux_program(name) or name, *args], capture_output=True, text=True, env=env)
+    return subprocess.run([tos_program() or "tos", *args], capture_output=True, text=True, env=env)
 
 
-def mux(*args):
-    """Runs the multiplexer chief works in."""
-    if MUX is None:
-        die(NO_MUX)
-    return run_mux(MUX, *args)
-
-
-def zj(*args, session=None):
-    return mux("-s", session or SESSION, "action", *args)
+def tos_action(*args, session=None):
+    """Runs an action in chief's session, or in `session`."""
+    return run_tos("-s", session or SESSION, "action", *args)
 
 
 def session_running():
-    r = mux("list-sessions", "-n")
-    return any(l.split()[0] == SESSION and "EXITED" not in l for l in r.stdout.splitlines() if l.split())
+    return SESSION in running_sessions()
 
 
 def ensure_session():
@@ -597,24 +560,24 @@ def ensure_session():
     if session_running():
         return
     if not OWNED:
-        raise RuntimeError(f"{MUX} session '{SESSION}' isn't running, and chief doesn't start or delete your own "
+        raise RuntimeError(f"tos session '{SESSION}' isn't running, and chief doesn't start or delete your own "
                            f"sessions. Run {CHIEF} start in a session that's running")
-    mux("delete-session", SESSION)
-    mux("attach", "--create-background", SESSION)
+    run_tos("delete-session", SESSION)
+    run_tos("attach", "--create-background", SESSION)
     for _ in range(20):
-        if session_running() and zj("list-tabs", "-j").returncode == 0:
+        if session_running() and tos_action("list-tabs", "-j").returncode == 0:
             first = next(iter(list_tabs()), None)
             if first is not None:
-                zj("rename-tab-by-id", str(first["tab_id"]), "home")
+                tos_action("rename-tab-by-id", str(first["tab_id"]), "home")
             return
         time.sleep(0.25)
-    raise RuntimeError(f"could not start {MUX} session {SESSION}")
+    raise RuntimeError(f"could not start tos session {SESSION}")
 
 
 def list_tabs():
     if not session_running():
         return []
-    r = zj("list-tabs", "-j", "-s")
+    r = tos_action("list-tabs", "-j", "-s")
     try:
         return json.loads(r.stdout) if r.returncode == 0 else []
     except ValueError:
@@ -639,11 +602,11 @@ def find_tab(name):
 def own_tab_id():
     """The tab this process runs in, found through its own pane; None outside the chief session.
     Never look a tab up by name here: another tab can have the same name."""
-    pane = os.environ.get(PANE_VAR) if PANE_VAR else None
+    pane = os.environ.get(PANE_VAR)
     if not pane or os.environ.get(SESSION_VAR) != SESSION:
         return None
     try:
-        panes = json.loads(zj("list-panes", "-j", "-t").stdout)
+        panes = json.loads(tos_action("list-panes", "-j", "-t").stdout)
     except ValueError:
         return None
     return next((p["tab_id"] for p in panes if not p.get("is_plugin") and str(p.get("id")) == pane), None)
@@ -653,11 +616,11 @@ def open_tab(name, folder, command):
     """Opens a tab named `name` that runs `command` in `folder`, and stays on the tab you're in."""
     ensure_session()
     focused = next((x["tab_id"] for x in list_tabs() if x.get("active")), None)
-    r = zj("new-tab", "-n", name, "-c", folder, "--", *command)
+    r = tos_action("new-tab", "-n", name, "-c", folder, "--", *command)
     if r.returncode != 0:
-        raise RuntimeError(f"{MUX} new-tab failed: {r.stderr.strip()}")
+        raise RuntimeError(f"tos new-tab failed: {r.stderr.strip()}")
     if focused is not None:  # don't pull you out of the tab you're in
-        zj("go-to-tab-by-id", str(focused))
+        tos_action("go-to-tab-by-id", str(focused))
 
 
 def spawn(t):
@@ -946,7 +909,7 @@ def tabs_or_none():
     """The session's tabs, or None when they can't be listed. Not knowing isn't the same as there being none: the
     issue queue must never take a failed call for a closed tab. (A session always has a tab: the poller's.)"""
     try:
-        r = zj("list-tabs", "-j", "-s")
+        r = tos_action("list-tabs", "-j", "-s")
         tabs = json.loads(r.stdout) if r.returncode == 0 else None
     except (ValueError, OSError):
         return None
@@ -1079,7 +1042,7 @@ def issues_step(memo, dry_run=False):
 
 # Variables a Claude session sets for the commands it runs. If they reach the session (chief started from inside
 # Claude), every pane inherits them, and a `claude` started there thinks it's a child session: it doesn't save its
-# transcript and points at the old session's socket. mux() leaves them out.
+# transcript and points at the old session's socket. run_tos() leaves them out.
 LEAKY_ENV = ("CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_BRIDGE_SESSION_ID",
              "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_SESSION_ATTENDED",
              "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_EXECPATH", "CLAUDE_CODE_SSE_PORT", "CLAUDE_PID", "CLAUDE_EFFORT")
@@ -1106,8 +1069,8 @@ def settings_file(issue=False):
         },
         "hooks": {"Stop": hook("stop"), "Notification": hook("notification"), "UserPromptSubmit": hook("prompt")},
     }
-    if issue and MUX == "tos":
-        docs = shlex.join([mux_program("tos") or "tos", "hook", "--agent", "claude"])
+    if issue:
+        docs = shlex.join([tos_program() or "tos", "hook", "--agent", "claude"])
         s["hooks"]["PostToolUse"] = [{"matcher": "Write|Edit|MultiEdit|Bash",
                                       "hooks": [{"type": "command", "command": docs, "timeout": 10}]}]
     os.makedirs(CACHE, exist_ok=True)
@@ -1408,21 +1371,20 @@ def cmd_poll(a):
 def tos_api():
     """The extension API version of the installed tos, from `tos --version` ("tos 0.3.1 (extension API 2)")."""
     try:
-        r = subprocess.run([mux_program("tos") or "tos", "--version"], capture_output=True, text=True, timeout=10)
+        r = subprocess.run([tos_program() or "tos", "--version"], capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return None, "tos isn't installed"
     m = re.search(r"extension API (\d+)", r.stdout)
     return (int(m.group(1)) if m else None), (r.stdout.strip() or r.stderr.strip())
 
 
-def mux_problem():
-    """Why chief can't drive the multiplexer, or None if it can."""
-    if not mux_program(MUX):
-        return f"{MUX} isn't installed (MUX={MUX} in {CONFIG_NAME})"
-    if MUX == "tos":
-        api, version = tos_api()
-        if api is None or api < TOS_API:
-            return f"chief needs tos with extension API {TOS_API} or later, and this one says: {version}. Run: tos update"
+def tos_problem():
+    """Why chief can't drive tos, or None if it can."""
+    if not tos_program():
+        return "tos isn't installed"
+    api, version = tos_api()
+    if api is None or api < TOS_API:
+        return f"chief needs tos with extension API {TOS_API} or later, and this one says: {version}. Run: tos update"
     return None
 
 
@@ -1436,17 +1398,17 @@ def poller_tabs():
 
     The name alone doesn't say the poller runs there. A session ended by a reboot or Ctrl+q and attached to again
     keeps its tab names, not what ran in them: tos puts a shell in the poller's tab, with the poller's command typed
-    but not run, and zellij a pane that waits for Enter."""
+    but not run."""
     tabs = [t for t in list_tabs() if t["name"] in (POLLER_TAB, *OLD_POLLER_TABS)]
     panes = None
     if tabs:
-        r = zj("list-panes", "-j", "-c", "-s", "-t")
+        r = tos_action("list-panes", "-j", "-c", "-s", "-t")
         try:
             panes = json.loads(r.stdout) if r.returncode == 0 else None
         except ValueError:
             pass
         if panes is not None and not any("pane_command" in p for p in panes):
-            panes = None  # a multiplexer that doesn't say what runs in a pane
+            panes = None  # the list doesn't say what runs in a pane
     return [(t, None if panes is None else
              [p for p in panes if not p.get("is_plugin") and p.get("tab_id") == t["tab_id"]]) for t in tabs]
 
@@ -1468,7 +1430,7 @@ def poller_tab():
 def name_poller_tab(tab):
     """A poller started by an older tos runs in a tab named poller: the tab gets today's name, the poller runs on."""
     if tab["name"] != POLLER_TAB:
-        zj("rename-tab-by-id", str(tab["tab_id"]), POLLER_TAB)
+        tos_action("rename-tab-by-id", str(tab["tab_id"]), POLLER_TAB)
 
 
 def retire_old_pollers(tabs):
@@ -1477,33 +1439,28 @@ def retire_old_pollers(tabs):
     the name; Enter on the poller's command typed there finds the new poller running, and stops."""
     for t, panes in tabs:
         if any(running(p) for p in panes):
-            if MUX == "tos":
-                zj("undo-rename-tab", "-t", str(t["tab_id"]))  # it follows its folder again
-            else:  # zellij's undo-rename-tab leaves a tab opened with a name as it is, so its default name
-                zj("rename-tab-by-id", str(t["tab_id"]), f"Tab #{t['position'] + 1}")
+            tos_action("undo-rename-tab", "-t", str(t["tab_id"]))  # it follows its folder again
             print("the old poller tab had a shell in it, not the poller: it stays open, without the name")
         else:
-            zj("close-tab-by-id", str(t["tab_id"]))
+            tos_action("close-tab-by-id", str(t["tab_id"]))
             print("closed the old poller tab: nothing was running in it")
 
 
 def cmd_start(a):
     new = choose(for_start=True)
-    old_mux, old_session = started()
-    if old_mux and mux_program(old_mux):  # the poller may be running there, even if you're typing somewhere else
-        use(Choice(old_mux, old_session, old_session == OWN_SESSION, "where start put it"))
+    old = started()
+    if old and tos_program():  # the poller may be running there, even if you're typing somewhere else
+        use(Choice(old, old == OWN_SESSION, "where start put it"))
         tab = session_running() and poller_tab()
         if tab:
             name_poller_tab(tab)
             move = ""
-            if new.mux and (new.mux, new.session) != (old_mux, old_session):
-                move = f" To move it to {new.mux} session '{new.session}': {CHIEF} stop, then {CHIEF} start again."
-            print(f"poller is already running in {MUX} session '{SESSION}'.{move}")
+            if new.session != old:
+                move = f" To move it to tos session '{new.session}': {CHIEF} stop, then {CHIEF} start again."
+            print(f"poller is already running in tos session '{SESSION}'.{move}")
             return
-    if new.mux is None:
-        die(NO_MUX)
     use(new)
-    problem = mux_problem()
+    problem = tos_problem()
     if problem:
         die(problem)
     try:
@@ -1513,21 +1470,21 @@ def cmd_start(a):
     tabs = poller_tabs()
     if any(polling(panes) for _, panes in tabs):
         name_poller_tab(next(t for t, panes in tabs if polling(panes)))
-        print(f"poller is already running in {MUX} session '{SESSION}'")
+        print(f"poller is already running in tos session '{SESSION}'")
     elif poller_running():
-        die(f"a poller is already running, but not in a tab of {MUX} session '{SESSION}'. Stop it, then "
+        die(f"a poller is already running, but not in a tab of tos session '{SESSION}'. Stop it, then "
             f"{CHIEF} start again")
     else:
         retire_old_pollers(tabs)
         poll_args = (["--dry-run"] if a.dry_run else []) + (["--since", a.since] if a.since else [])
-        r = zj("new-tab", "-n", POLLER_TAB, "-c", STATE_DIR, "--", *SELF, "poll", *poll_args)
+        r = tos_action("new-tab", "-n", POLLER_TAB, "-c", STATE_DIR, "--", *SELF, "poll", *poll_args)
         if r.returncode != 0:
-            die(f"{MUX} new-tab failed: {r.stderr.strip()}")
-        print(f"poller started in {MUX} session '{SESSION}' ({WHY})")
+            die(f"tos new-tab failed: {r.stderr.strip()}")
+        print(f"poller started in tos session '{SESSION}' ({WHY})")
     with open(STARTED_FILE, "w") as f:  # every other command works here from now on
-        f.write(f"{MUX}\n{SESSION}\n")
+        f.write(f"tos\n{SESSION}\n")
     if OWNED:
-        print(f"attach:  {MUX} attach {SESSION}      (detach: Ctrl-o d)")
+        print(f"attach:  tos attach {SESSION}      (detach: Ctrl-o d)")
 
 
 def cmd_stop(a):
@@ -1535,15 +1492,15 @@ def cmd_stop(a):
     if tab is None:
         print("poller not running")
         return
-    zj("close-tab-by-id", str(tab["tab_id"]))
+    tos_action("close-tab-by-id", str(tab["tab_id"]))
     for _ in range(50):  # until it has let go of its lock, so start right after finds it gone
         if not poller_running():
             break
         time.sleep(0.1)
     if OWNED:
-        print(f"poller stopped. Open Claude tabs keep running; to end everything: {MUX} kill-session {SESSION}")
+        print(f"poller stopped. Open Claude tabs keep running; to end everything: tos kill-session {SESSION}")
     else:
-        print(f"poller stopped. Open Claude tabs keep running in your {MUX} session '{SESSION}'.")
+        print(f"poller stopped. Open Claude tabs keep running in your tos session '{SESSION}'.")
 
 
 def cmd_check(a):
@@ -1559,9 +1516,8 @@ def cmd_check(a):
     line(v >= (3, 9), "python", f"{v.major}.{v.minor}.{v.micro} (3.9 or later)")
     line(os.path.exists(CONFIG_FILE), "settings",
          CONFIG_FILE if os.path.exists(CONFIG_FILE) else f"no {CONFIG_FILE} yet. Write it with: {CHIEF} init")
-    problem = NO_MUX if MUX is None else mux_problem()
-    detail = f"{MUX}, session '{SESSION}'" + (f" ({tos_api()[1]})" if MUX == "tos" and not problem else "")
-    line(problem is None, "multiplexer", problem or f"{detail} ({WHY})")
+    problem = tos_problem()
+    line(problem is None, "tos", problem or f"session '{SESSION}' ({WHY}); {tos_api()[1]}")
     r = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True) if shutil.which("gh") else None
     if r is None or r.returncode != 0 or not r.stdout.strip():
         line(False, "gh", "not installed" if r is None else "not logged in: run gh auth login")
@@ -1627,7 +1583,7 @@ def cmd_new_job(a):
         spawn(t)
     except RuntimeError as e:
         die(str(e))
-    print(f"opened tab {tab_name(t)} in {MUX} session '{SESSION}'. Attach with: {MUX} attach {SESSION}")
+    print(f"opened tab {tab_name(t)} in tos session '{SESSION}'. Attach with: tos attach {SESSION}")
 
 
 def cmd_init(a):
@@ -1668,6 +1624,8 @@ def cmd_init(a):
     if "{prbot}" in settings:
         print(f"note: a message in {CONFIG_FILE} uses {{prbot}}. Write {{chief}} threads {{n}} where it says "
               "{prbot}/bin/pr-threads {n}")
+    if old_mux_setting(load_config()["MUX"]):  # prbot could open its tabs in zellij
+        print(f"note: {old_mux_setting(load_config()['MUX'])}")
     # The one setting chief can't work without. Settings brought over from prbot already have it.
     has_repos = re.search(r"^[ \t]*REPO_DIRS[ \t]*=[ \t]*\S", settings, re.M)
     print(f"Your settings are in {CONFIG_FILE}. " + ("Next" if has_repos else "Set REPO_DIRS there, then") + f": {CHIEF} check")
@@ -1778,15 +1736,15 @@ def pause(msg):
 def start_claude(name, cwd, msg, issue=False):
     """Inside a tab: runs Claude in `cwd` with its first message, then closes the tab.
 
-    An issue's tab starts it as `tos claude` when tos holds the tabs, for the docs pane and tos's added
-    instructions, and lets it read and write the issue queue's folder, where its issue file is."""
+    An issue's tab starts it as `tos claude`, for the docs pane and tos's added instructions, and lets it read and
+    write the issue queue's folder, where its issue file is."""
     try:
         if not os.get_terminal_size().columns:
             raise OSError
     except OSError:  # a tab opened while nobody is attached can start at 0x0
         subprocess.run(["stty", "cols", "160", "rows", "48"], capture_output=True)
     mode = CFG["PERMISSION_MODE"] if CFG["PERMISSION_MODE"] in SAFE_MODES else "manual"
-    program = [mux_program("tos") or "tos", "claude"] if issue and MUX == "tos" else ["claude"]
+    program = [tos_program() or "tos", "claude"] if issue else ["claude"]
     args = [*program, "--settings", settings_file(issue), "--permission-mode", mode]
     if issue and issues_dir():
         args += ["--add-dir", issues_dir()]  # takes a list: an option must follow it, never the message
@@ -1806,7 +1764,7 @@ def start_claude(name, cwd, msg, issue=False):
         pause(f"claude exited with code {rc}")
     tab = own_tab_id()
     if tab is not None:
-        zj("close-tab-by-id", str(tab))
+        tos_action("close-tab-by-id", str(tab))
 
 
 def cmd_run_issue(a):
@@ -1848,7 +1806,7 @@ CLOSING = os.path.join(CACHE, "closing")
 
 
 def closing_mark():
-    pane = os.environ.get(PANE_VAR, "") if PANE_VAR else ""
+    pane = os.environ.get(PANE_VAR, "")
     return os.path.join(CLOSING, re.sub(r"\D", "", pane) or "none")
 
 
@@ -1860,7 +1818,7 @@ def cmd_done(a):
     os.makedirs(CLOSING, exist_ok=True)
     mark = closing_mark()
     open(mark, "w").close()
-    zj("rename-tab-by-id", str(tab), "✓ " + name)
+    tos_action("rename-tab-by-id", str(tab), "✓ " + name)
     secs = max(0, int(CFG["CLOSE_GRACE_SECS"]))
     # The session goes along explicitly: the closer must act on the session this tab is in, nothing else.
     subprocess.Popen([*SELF, "close-later", SESSION, str(tab), mark, name, str(secs)],
@@ -1873,9 +1831,9 @@ def cmd_close_later(a):
     time.sleep(int(a.secs))
     if os.path.exists(a.mark):
         os.remove(a.mark)
-        zj("close-tab-by-id", a.tab, session=a.session)
+        tos_action("close-tab-by-id", a.tab, session=a.session)
     else:  # you typed something during the grace period
-        zj("rename-tab-by-id", a.tab, a.name, session=a.session)
+        tos_action("rename-tab-by-id", a.tab, a.name, session=a.session)
 
 
 def cmd_cleanup(a):
@@ -1936,7 +1894,7 @@ def cmd_hook(a):
             os.remove(p)
     tab = own_tab_id()  # hooks run inside Claude, which runs inside the tab's pane
     if tab is not None:
-        zj("rename-tab-by-id", str(tab), "* " + name)
+        tos_action("rename-tab-by-id", str(tab), "* " + name)
     notify(f"tos chief: {name} is ready for you")
 
 

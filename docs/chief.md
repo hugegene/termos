@@ -8,7 +8,7 @@ It can also work through [a queue of your own issues](#the-issue-queue), Markdow
 
 *Recorded by `scripts/demo/chief.py`, with a stand-in for GitHub and the real Claude Code.*
 
-chief comes with `tos`: it is a Python script inside the `tos` program, which `tos chief` writes to `~/.local/share/termos/chief/` and runs. Until December 2026 it was a separate program, [prbot](https://github.com/hugegene/prbot). It drives tos the way any [extension](cli.md) does, through the command line, with commands such as `tos list-sessions`, `tos -s <session> action new-tab` and `tos -s <session> action rename-tab-by-id`. The tabs open in the tos session you start chief in, or, if you start it outside any session, in chief's own background session, `chief`. tos copied [zellij](https://zellij.dev)'s commands, so the same script also drives zellij (`MUX=zellij`).
+chief comes with `tos`: it is a Python script inside the `tos` program, which `tos chief` writes to `~/.local/share/termos/chief/` and runs. Until December 2026 it was a separate program, [prbot](https://github.com/hugegene/prbot). It drives tos the way any [extension](cli.md) does, through the command line, with commands such as `tos list-sessions`, `tos -s <session> action new-tab` and `tos -s <session> action rename-tab-by-id`. The tabs open in the tos session you start chief in, or, if you start it outside any session, in chief's own background session, `chief`.
 
 ```
  ┌────────┐ 1. search, every 60 s  ┌──────────────────────┐ 2. tos -s chief action new-tab -n rev-487 …  ┌──────────────────────┐
@@ -24,7 +24,7 @@ You need Python 3.9 or later, the [GitHub CLI](https://cli.github.com) logged in
 ```bash
 tos chief init       # writes ~/.config/termos/chief.env; then set REPO_DIRS in it
 tos chief check      # what's missing, plus a test notification
-tos chief start      # inside a tos or zellij session, chief joins that session
+tos chief start      # inside a tos session, chief joins that session
 ```
 
 **Coming from prbot:** stop its poller (`~/prbot/bin/stop`), then `tos chief init --from ~/prbot`. That copies its `config.env` to `~/.config/termos/chief.env`, and its `state.json` and `worktrees.json` to `~/.local/state/termos/chief/`, and overwrites nothing. The commands are now `tos chief start`, `stop`, `check`, `ls`, `cleanup`, `new-job` and `threads`; its own session is named `chief`; and in your own messages `{prbot}/bin/pr-threads {n}` becomes `{chief} threads {n}`.
@@ -112,17 +112,17 @@ Typed in a plain terminal, `tos chief start` uses chief's own session instead, i
 tos attach chief             # look in; switch tabs: Ctrl-t then arrows; detach: Ctrl-o d
 tos kill-session chief       # stop everything
 ```
-With `MUX=zellij` the session is zellij's: type `zellij` in place of `tos` in these two. The keys are the same.
 
-**Where it runs:** with `MUX=auto` and `SESSION=auto` (the defaults), `tos chief start` joins the session you type it in. The poller's tab, named `tos-chief`, and the job tabs open beside your own, and each job tab opens without taking focus from yours: `poller started in tos session 'main' (you're in it)`.
+**Where it runs:** with `SESSION=auto` (the default), `tos chief start` joins the session you type it in. The poller's tab, named `tos-chief`, and the job tabs open beside your own, and each job tab opens without taking focus from yours: `poller started in tos session 'main' (you're in it)`.
 
-Typed outside any session, it uses chief's own session, `chief`: the one already running, in tos or zellij, or a new one in the background (`outside any session, so chief's own; the only multiplexer installed`). With both installed and no `chief` session running, it asks you to set `MUX`.
+Typed outside any tos session, it uses chief's own session, `chief`: the one already running, or a new one in the background (`poller started in tos session 'chief' (outside any session, so chief's own)`).
 
 - **It remembers where,** in the file `started`, so `tos chief ls` and the rest look there wherever you type them. Run `tos chief start` somewhere else while the poller runs, and it tells you where the poller is and how to move it, instead of starting a second one. To move it, `tos chief stop` first; job tabs still open in the old place keep running there, but chief no longer sees them.
-- **Ending your session ends chief too:** `Ctrl+q` in tos ends the session, the poller and its job tabs. Detaching doesn't. Attaching to an ended session again brings the poller's tab, `tos-chief`, back, but not the poller: tos puts a shell there with its command typed but not run, and zellij a pane that waits for Enter. Press Enter, or `tos chief start`, which opens a new `tos-chief` tab and closes the old one, or, if a shell runs in it, leaves it open without the name. Only one poller runs at a time: a second one stops at once.
+- **Ending your session ends chief too:** `Ctrl+q` in tos ends the session, the poller and its job tabs. Detaching doesn't. Attaching to an ended session again brings the poller's tab, `tos-chief`, back, but not the poller: tos puts a shell there with its command typed but not run. Press Enter, or `tos chief start`, which opens a new `tos-chief` tab and closes the old one, or, if a shell runs in it, leaves it open without the name. Only one poller runs at a time: a second one stops at once.
 - **The tab was named `poller` until tos 0.4.22.** A poller that an older tos started keeps running in its `poller` tab after `tos update`. `tos chief stop` still finds it there, and `tos chief start` gives that tab the name `tos-chief` without stopping the poller.
 - **chief never starts, deletes or renames a session of yours.** If the session it joined isn't running any more, commands that need it say so. Its own `chief` session it starts when needed, as before.
-- `MUX=tos` or `MUX=zellij`, and `SESSION=<name>`, pin either one. `SESSION=chief` gives the old behaviour: always chief's own session, in the background. If you're in one multiplexer started inside the other, chief can't tell which is which, and asks you to set `MUX`.
+- `SESSION=<name>` pins the session. `SESSION=chief` gives the old behaviour: always chief's own session, in the background.
+- **chief opened its tabs in zellij too until tos 0.4.22,** chosen by the setting `MUX`. It no longer does: from zellij 0.45 on, zellij can't open a tab in a session nobody is attached to, and says the command succeeded ([finding](findings/2026-12-27-zellij-new-tab-needs-a-client.md), [plan](plans/2026-12-27-chief-without-zellij.md)). A settings file that still says `MUX=auto` or `MUX=tos` works as before, and you can delete the line. With `MUX=zellij`, every command stops and asks you to remove the line. `tos chief start` typed in a zellij pane counts as typed outside any session. If your poller was running in zellij, close its tab there, then `tos chief start`.
 
 ## By hand
 
@@ -364,8 +364,7 @@ first, after the issues it depends on. To put one first, rename it so that it so
 - **GitHub isn't involved.** The queue keeps moving while GitHub can't be reached, and works with `REPO_DIRS`
   empty: `repo:` is any folder, a git repository or not.
 - **The docs pane works in an issue's tab,** as in any `tos claude`: a Markdown file that Claude writes in the
-  folder it works in opens beside it. The issue's own file is outside that folder, so it doesn't. With
-  `MUX=zellij` the tab starts plain `claude`.
+  folder it works in opens beside it. The issue's own file is outside that folder, so it doesn't.
 - `tos chief ls` lists the issues being solved and the ones waiting, with `(after <file>)` beside one that waits
   for another. `tos chief check` shows the folder and its
   counts.
@@ -398,8 +397,7 @@ For PR 487 that tab starts with "Review PR #487 with /review, and wait for me be
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `MUX` | `auto` | `auto`, `tos` or `zellij`: which one holds the tabs (see "Where it runs" above) |
-| `SESSION` | `auto` | `auto`, or a session's name (`ZELLIJ_SESSION` is still read, its old name) |
+| `SESSION` | `auto` | `auto`, or a tos session's name: where the tabs open (see "Where it runs" above; `ZELLIJ_SESSION` is still read, its old name) |
 | `GH_USER` | (asked from GitHub) | your login, whose requests, PRs and @mentions count |
 | `REPO_DIRS` | (empty), e.g. `acme/widgets=~/src/widgets` | your clone for each repo; repos not listed are skipped |
 | `PERMISSION_MODE` | `auto` | `auto` or `manual`; the bypass modes are refused |
@@ -420,12 +418,12 @@ For PR 487 that tab starts with "Review PR #487 with /review, and wait for me be
 - **One tab per PR:** if a tab for that PR is already open, new activity waits until it closes.
 - **Desktop notifications:** `notify-send` on Linux, `osascript` on macOS. macOS may ask once whether to allow them.
 - **Before cleanup removes a worktree,** it checks that nothing is running inside it: through `/proc` on Linux, `lsof` on macOS. If it can't tell, it keeps the worktree and says why.
-- **Tests:** `python3 -m unittest discover -s crates/tos/chief/tests -v`, from the repository. They use a copy of the script and throwaway sessions, so your settings, state and sessions are never touched. The tos and zellij rounds are skipped when that program isn't installed.
+- **Tests:** `python3 -m unittest discover -s crates/tos/chief/tests -v`, from the repository. They use a copy of the script and throwaway sessions, so your settings, state and sessions are never touched, also when you run them in a tab that chief opened: they remove the variables such a tab has (`TOS_CHIEF_CONFIG`, `TOS_CHIEF_STATE`, `TOS_CHIEF_TOS`, `TOS_CHIEF_TAB`). The rounds in a real tos session are skipped when tos isn't installed.
 - **Files,** in `~/.local/state/termos/chief/`:
   - `chief.log`: the log
   - `state.json`: what's been handled, and the PR jobs waiting for a tab (the issue queue's state is its folders)
   - `worktrees.json`: worktrees fix tabs used
-  - `started`: where `tos chief start` put the poller (multiplexer and session), for `auto`
+  - `started`: where `tos chief start` put the poller (the word `tos`, then the session), for `auto`
   - `poller.lock`: held while the poller runs, so a second one stops at once
   - `cache/claude-settings.json`: the generated tab settings (hooks and read-only allows)
   - `cache/claude-settings-issue.json`: the same for an issue's tab, plus the docs pane's hook, because Claude

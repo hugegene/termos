@@ -17,7 +17,8 @@ fn has_python() -> bool {
     Command::new("python3").arg("--version").output().is_ok_and(|out| out.status.success())
 }
 
-/// `tos ARGS` with every folder it uses inside `home`, and nothing of the pane these tests may run in.
+/// `tos ARGS` with every folder it uses inside `home`, and nothing of the pane these tests may run in: not
+/// `tos`'s variables, and not the ones a tab that `tos chief` opened has.
 fn tos(home: &Path, sockets: &Path, args: &[&str]) -> Output {
     let path = std::env::var("PATH").unwrap_or_default();
     Command::new(TOS)
@@ -32,8 +33,7 @@ fn tos(home: &Path, sockets: &Path, args: &[&str]) -> Output {
         .env("PATH", format!("{}:{path}", home.join("bin").display()))
         .env_remove("TOS_SESSION")
         .env_remove("TOS_PANE_ID")
-        .env_remove("ZELLIJ_SESSION_NAME")
-        .env_remove("ZELLIJ_PANE_ID")
+        .env_remove("TOS_CHIEF_TAB")
         .output()
         .expect("running tos")
 }
@@ -79,7 +79,7 @@ fn start_puts_the_poller_in_a_tab_that_runs_tos_chief_poll() {
     fs::create_dir_all(home.path().join("config/termos")).unwrap();
     fs::write(
         home.path().join("config/termos/chief.env"),
-        format!("MUX=tos\nSESSION={session}\nGH_USER=tester\nPOLL_SECS=3600\n"),
+        format!("SESSION={session}\nGH_USER=tester\nPOLL_SECS=3600\n"),
     )
     .unwrap();
     let run = |args: &[&str]| tos(home.path(), &sockets, args);
@@ -155,7 +155,7 @@ fn the_poller_works_through_the_issue_queue() {
     fs::write(
         home.path().join("config/termos/chief.env"),
         format!(
-            "MUX=tos\nSESSION={session}\nGH_USER=tester\nPOLL_SECS=3600\nISSUES_DIR={}\nISSUE_POLL_SECS=1\n",
+            "SESSION={session}\nGH_USER=tester\nPOLL_SECS=3600\nISSUES_DIR={}\nISSUE_POLL_SECS=1\n",
             queue.display()
         ),
     )
