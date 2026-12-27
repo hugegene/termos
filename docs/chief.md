@@ -190,7 +190,7 @@ An issue is one Markdown file, and the folder it is in is its state:
 ```
 ~/tos-issues/
   CLAUDE.md   how to write an issue, for the Claude you start in this folder
-  todo/       waiting; the first file by name is next
+  todo/       waiting; the first file by name is next, after the issues it depends on
   doing/      being solved in a tab of its own; at most one file
   done/       its tab was closed
 ```
@@ -239,17 +239,74 @@ export button does nothing". That Claude reads the folder's `CLAUDE.md` and writ
    close it yourself.
 5. The poller sees that the tab is gone, moves the file to `done/`, and starts the next file in `todo/`.
 
+**One issue needs another.** An issue names the issues that must be solved before it on a `depends:` line under
+`repo:`, as whole file names, separated by commas when there are several:
+
+```markdown
+---
+repo: ~/src/widgets
+depends: 2026-12-27-1501-widgets-add-export-endpoint.md
+---
+# Add the export button
+```
+
+The poller, a plain script, reads that line; no Claude decides the order. Say `todo/` holds
+`2026-12-27-1500-widgets-add-export-button.md`, with the lines above, and
+`2026-12-27-1501-widgets-add-export-endpoint.md`:
+
+```
+ ┌──────────────────────┐ 1. reads the first file, …-button.md:      ┌───────────────────────────┐
+ │ poller tab:          │    depends: …-endpoint.md                  │ ~/tos-issues              │
+ │ tos chief poll       │ ─────────────────────────────────────────▶ │  todo/   doing/   done/   │
+ └──────────────────────┘ 2. moves …-endpoint.md to doing/           └───────────────────────────┘
+        │   ▲             5. moves …-endpoint.md to done/
+        │   │             6. reads …-button.md again: …-endpoint.md is in done/
+        │   │                with "## Result", so moves …-button.md to doing/
+        │   │ 4. list-tabs no longer has the tab
+        ▼   │
+ ┌──────────────────────────────────┐
+ │ tab iss-widgets-add-export-endpo │  3. Claude solves the endpoint issue and adds
+ │ tos claude, in ~/src/widgets     │     "## Result" to …-endpoint.md; you close the tab
+ └──────────────────────────────────┘
+```
+
+1. By name the button issue is first. The poller reads its `depends:` line and finds the endpoint issue in
+   `todo/`.
+2. So the endpoint issue starts first: its file goes to `doing/` and its tab opens. The poller's log says
+   `opened tab iss-widgets-add-export-endpo: … (first, because 2026-12-27-1500-widgets-add-export-button.md
+   depends on it)`.
+3. Claude solves it and adds `## Result` to its file. You close the tab.
+4. The poller sees that the tab is gone.
+5. It moves the endpoint issue's file to `done/`.
+6. It reads the button issue again. Its dependency is now fulfilled, so the button issue starts.
+
+- **Fulfilled means: in `done/`, with a `## Result` section.** A file in `done/` only says that its tab closed.
+  If the tab closed before Claude wrote `## Result`, the issues that depend on it wait: add the section
+  yourself, or move the file back to `todo/` to have it solved again.
+- **A dependency is pulled forward.** With `a` (which depends on `c`), `b` and `c` in `todo/`, the order is
+  `c`, `a`, `b`. Chains work the same way: if `c` depends on `d`, `d` goes first.
+- **An issue whose dependency can't be met waits in `todo/`,** and the poller goes on to the next one. It tells
+  you why once, in its log and as a notification, and again only when the reason or the file changes. The
+  reasons: the named file is in neither `todo/` nor `done/`; the named issue can't start itself (no `repo:`,
+  for example); or issues depend on each other in a circle.
+- **The name is the file's whole name;** `.md` may be left out. Renaming an issue's file breaks the `depends:`
+  lines that name it.
+- `tos chief ls` shows `(after <file>)` beside an issue that waits for another, and `(skipped: <reason>)` beside
+  one that can't start.
+
 **One at a time.** While a file is in `doing/`, nothing else starts, however many wait in `todo/`. Issue tabs
 don't count toward `MAX_JOBS`: PR tabs open beside them as before.
 
-**The order** is by file name, and names start with the date and time, so the oldest goes first. To put one
-first, rename it so that it sorts first, for example with `0-` in front.
+**The order** is by file name, and names start with the date and time, so the oldest goes first, after the
+issues it depends on. To put one first, rename it so that it sorts first, for example with `0-` in front.
 
 | The poller sees | It does |
 |---|---|
 | a file in `todo/`, nothing in `doing/` | moves the first file to `doing/` and opens its tab |
 | … but that file changed less than 3 seconds ago | waits: it may still be being written |
 | … but it has no `repo:` line, or that folder doesn't exist | leaves it in `todo/`, tells you once, and takes the next file |
+| … but its `depends:` line names a file in `todo/` | starts that file instead, if it can start |
+| … but its `depends:` line names a file that can't be solved (see above) | leaves it in `todo/`, tells you once, and takes the next file |
 | a file in `doing/`, and its tab open | nothing |
 | a file in `doing/`, and its tab gone | moves it to `done/` |
 | a file in `doing/`, and no tab since the poller started | moves it back to `todo/`, so it starts again in a fresh Claude |

@@ -657,6 +657,137 @@ class Issues(unittest.TestCase):
         self.step()
         self.assertEqual(self.files("done"), ["2026-01-01-a-2.md", "2026-01-01-a.md"])
 
+    def depends(self, *names):
+        """The text of an issue file that depends on the issues called `names`."""
+        return f"---\nrepo: {self.work}\ndepends: {', '.join(names)}\n---\n# Fix the thing\n"
+
+    def solve(self):
+        """The open issue's Claude writes its result, and its tab closes."""
+        (name,) = self.files("doing")
+        with open(os.path.join(self.queue, "doing", name), "a") as f:
+            f.write("\n## Result\n\nFixed.\n")
+        self.close_tabs()
+
+    def started(self):
+        return [os.path.basename(p) for p in self.opened]
+
+    def test_reading_the_depends_line(self):
+        depends = self.m.issue_depends
+        self.assertEqual(depends(self.issue("a.md")), [])
+        self.assertEqual(depends(self.issue("b.md", self.depends("x.md", "y", "done/z.md", '"q.md"'))),
+                         ["x.md", "y.md", "z.md", "q.md"])  # .md may be left out; a folder in front doesn't matter
+        self.assertEqual(depends(self.issue("c.md", f"---\nDepends: [x.md, y.md]\nrepo: {self.work}\n---\n")),
+                         ["x.md", "y.md"])
+        self.assertEqual(depends(self.issue("d.md", "# No top\n\ndepends: x.md\n")), [])  # only between the --- lines
+
+    def test_an_issue_starts_after_the_issue_it_depends_on(self):
+        """The issue's own example: by name the button is first, but it needs the endpoint."""
+        button, endpoint = "2026-12-27-1500-widgets-add-export-button.md", "2026-12-27-1501-widgets-add-export-endpoint.md"
+        self.issue(button, self.depends(endpoint))
+        self.issue(endpoint)
+        self.step()
+        self.assertEqual((self.files("todo"), self.files("doing")), ([button], [endpoint]))
+        self.assertTrue(any(f"(first, because {button} depends on it)" in line for line in self.logged), self.logged)
+        self.solve()
+        self.step()
+        self.assertEqual((self.files("doing"), self.files("done")), ([button], [endpoint]))
+        self.assertEqual(self.started(), [endpoint, button])
+        self.assertEqual(self.notified, ["tos chief: started issue - Fix the thing"] * 2)  # nothing was skipped
+
+    def test_a_dependency_is_pulled_in_front_of_issues_between(self):
+        self.issue("1-a.md", self.depends("3-c"))
+        self.issue("2-b.md")
+        self.issue("3-c.md", self.depends("4-d.md"))  # a chain: a needs c, c needs d
+        self.issue("4-d.md")
+        for _ in range(4):
+            self.step()
+            self.solve()
+        self.assertEqual(self.started(), ["4-d.md", "3-c.md", "1-a.md", "2-b.md"])
+
+    def test_every_dependency_must_be_done(self):
+        self.issue("1-a.md", self.depends("2-b.md", "3-c.md"))
+        self.issue("2-b.md")
+        self.issue("3-c.md")
+        for _ in range(3):
+            self.step()
+            self.solve()
+        self.assertEqual(self.started(), ["2-b.md", "3-c.md", "1-a.md"])
+
+    def test_done_without_a_result_is_not_fulfilled(self):
+        self.issue("1-a.md", self.depends("2-b.md"))
+        self.issue("2-b.md")
+        self.step()
+        self.close_tabs()  # closed before Claude wrote "## Result"
+        self.step()
+        self.step()
+        self.assertEqual((self.files("todo"), self.files("doing"), self.files("done")), (["1-a.md"], [], ["2-b.md"]))
+        why = 'issue 1-a.md skipped: it depends on 2-b.md, which is in done/ without a "## Result" section'
+        self.assertEqual(self.logged.count(why), 1, self.logged)
+        self.assertEqual(self.notified.count("tos chief: can't start issue 1-a.md"), 1)
+        # The section is added by hand: the issue starts.
+        with open(os.path.join(self.queue, "done", "2-b.md"), "a") as f:
+            f.write("\n## Result\n\nDone by hand.\n")
+        self.step()
+        self.assertEqual(self.files("doing"), ["1-a.md"])
+
+    def test_an_issue_whose_dependency_cant_be_met_waits_and_the_next_starts(self):
+        self.issue("1-missing.md", self.depends("nowhere.md"))
+        self.issue("2-bad-dep.md", self.depends("3-bad.md"))
+        self.issue("3-bad.md", "# No repo line\n")
+        self.issue("4-self.md", self.depends("4-self.md"))
+        self.issue("5-x.md", self.depends("6-y.md"))
+        self.issue("6-y.md", self.depends("7-z.md"))
+        self.issue("7-z.md", self.depends("5-x.md"))
+        self.issue("8-good.md")
+        self.step()
+        self.assertEqual(self.started(), ["8-good.md"])
+        self.assertEqual(len(self.files("todo")), 7)
+        said = "\n".join(self.logged)
+        self.assertIn("issue 1-missing.md skipped: it depends on nowhere.md, which is in neither todo/ nor done/", said)
+        self.assertIn("issue 2-bad-dep.md skipped: it depends on 3-bad.md, which can't start: it has no `repo:`", said)
+        self.assertIn("issue 4-self.md skipped: it depends on itself", said)
+        self.assertIn("issue 5-x.md skipped: it depends on 6-y.md, which can't start: it depends on 7-z.md, which "
+                      "can't start: issues depend on each other: 5-x.md -> 6-y.md -> 7-z.md -> 5-x.md", said)
+        # Each is said once, however often the poller looks.
+        before = len(self.notified)
+        self.solve()
+        self.step()
+        self.step()
+        self.assertEqual(len(self.notified), before)
+        # The missing issue is written: it goes first, then the one that waited for it.
+        self.issue("nowhere.md")
+        self.step()
+        self.solve()
+        self.step()
+        self.assertEqual(self.started(), ["8-good.md", "nowhere.md", "1-missing.md"])
+
+    def test_a_dependency_just_written_waits(self):
+        self.issue("1-a.md", self.depends("2-b.md"))
+        dep = self.issue("2-b.md", "---\nrepo: /half-writ", age=0)
+        self.issue("3-c.md")
+        self.step()
+        self.assertEqual((self.opened, self.notified), ([], []))  # nothing starts out of order, nothing is reported
+        self.issue("2-b.md")
+        self.step()
+        self.assertEqual(self.started(), ["2-b.md"])
+        self.assertTrue(os.path.exists(dep.replace("todo", "doing")))
+
+    def test_ls_says_what_an_issue_waits_for(self):
+        import contextlib
+        import io
+        self.issue("1-a.md", self.depends("2-b.md"))
+        self.issue("2-b.md")
+        self.issue("3-c.md", self.depends("nowhere.md"))
+        self.m.chief_tabs = lambda: []
+        self.m.list_tabs = lambda: []
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.m.cmd_ls(None)
+        lines = out.getvalue().splitlines()
+        self.assertTrue(any(line.endswith("Fix the thing (after 2-b.md)") for line in lines), lines)
+        self.assertTrue(any(line.endswith("(skipped: it depends on nowhere.md, which is in neither todo/ nor done/)")
+                            for line in lines), lines)
+
     def test_without_issues_dir_the_queue_is_off(self):
         tmp = tempfile.mkdtemp(dir=self.tmp)
         m = load(make_copy(tmp, {"MUX": "tos", "SESSION": "s"}))

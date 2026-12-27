@@ -10,7 +10,7 @@ Claude starts in your own clone (REPO_DIRS), so it uses the repo's CLAUDE.md and
 Each first message tells Claude to wait for you before posting or pushing.
 
 With ISSUES_DIR set, it also works through a queue of issues, one at a time: Markdown files you put in that
-folder's todo/, each naming the folder Claude should start in.
+folder's todo/, each naming the folder Claude should start in, and the issues to solve before it, if any.
 
   iss-NAME  the first issue in todo/, once no other is open -> "Solve the issue in FILE."
 
@@ -772,6 +772,7 @@ def launch_pending(state):
 # Issues are Markdown files in ISSUES_DIR, one each. The folder a file is in is its state: todo/ (waiting, first
 # name first), doing/ (being solved in a tab of its own, at most one) and done/ (its tab closed). The poller moves
 # the files, and starts the next issue only when doing/ is empty. Plan: docs/plans/2026-12-27-issue-queue.md.
+# A file's `depends:` line names the issues to solve before it: docs/plans/2026-12-27-issue-dependencies.md.
 ISSUE_TAB_RE = re.compile(r"^(?:[*✓] )?(iss-[\w.-]+)$")  # "* " = Claude has finished its first pass, "✓ " = closing
 ISSUE_SETTLE_SECS = 3  # a file changed more recently than this may still be being written
 
@@ -821,21 +822,27 @@ def issue_files(state):
     return [os.path.join(folder, n) for n in names]
 
 
-def read_issue(path):
-    """(the folder Claude starts in, the title) of an issue file. The folder is the `repo:` line between the two
-    `---` lines at the top; the title is the first `# ` heading, else the file's name. Read by hand: the standard
-    library has no YAML."""
+def front_matter(path):
+    """({key: value} of the lines between the two `---` lines at the top of an issue file, the lines after them).
+    Keys are in lower case. Read by hand: the standard library has no YAML."""
     with open(path, encoding="utf-8", errors="replace") as f:
         lines = f.read().splitlines()
-    repo, body = None, lines
+    keys, body = {}, lines
     if lines and lines[0].strip() == "---":
         end = next((i for i, line in enumerate(lines[1:], 1) if line.strip() == "---"), None)
         if end is not None:
             body = lines[end + 1:]
             for line in lines[1:end]:
                 key, _, value = line.partition(":")
-                if key.strip().lower() == "repo":
-                    repo = value.strip().strip("\"'")
+                keys[key.strip().lower()] = value.strip()
+    return keys, body
+
+
+def read_issue(path):
+    """(the folder Claude starts in, the title) of an issue file. The folder is the `repo:` line between the two
+    `---` lines at the top; the title is the first `# ` heading, else the file's name."""
+    keys, body = front_matter(path)
+    repo = keys.get("repo", "").strip("\"'")
     if not repo:
         raise ChiefError("it has no `repo:` line between two `---` lines at the top")
     folder = os.path.abspath(os.path.expanduser(repo))
@@ -843,6 +850,72 @@ def read_issue(path):
         raise ChiefError(f"its repo, {repo}, isn't a folder")
     title = next((line[2:].strip() for line in body if line.startswith("# ")), "") or os.path.basename(path)[:-3]
     return folder, title
+
+
+def issue_depends(path):
+    """The file names on an issue file's `depends:` line, which is beside `repo:`: the issues that must be solved
+    before this one. Names are separated by commas; a folder in front and a missing .md don't matter."""
+    names = []
+    for word in front_matter(path)[0].get("depends", "").strip("[]").split(","):
+        name = os.path.basename(word.strip().strip("\"'"))
+        if name:
+            names.append(name if name.endswith(".md") else name + ".md")
+    return names
+
+
+def find_issue(name):
+    """(todo, doing or done, the path) of the issue file called `name`, or (None, None). An issue waiting or being
+    solved counts before one in done: a file moved back to todo isn't done."""
+    for state in ("todo", "doing", "done"):
+        path = os.path.join(issues_dir(), state, name)
+        if os.path.isfile(path):
+            return state, path
+    return None, None
+
+
+def has_result(path):
+    """Whether an issue file has the "## Result" section that the Claude who solved it was asked to add."""
+    try:
+        return any(re.match(r"## Result\b", line) for line in front_matter(path)[1])
+    except OSError:
+        return False
+
+
+class IssueSettling(Exception):
+    """An issue file changed too recently to be read: it may still be being written."""
+
+
+def next_issue(path, settle=True, trail=()):
+    """The issue to start so that the issue in todo at `path` gets solved: `path` itself, or the first issue it
+    depends on, by its `depends:` line, that is still in todo (and so on, through that issue's own line).
+    A dependency is fulfilled once its file is in done with a "## Result" section.
+
+    Raises ChiefError, saying why, when `path` can't start: its own top is wrong, or something it depends on can't
+    be solved. Raises IssueSettling when a file on the way changed less than ISSUE_SETTLE_SECS ago (`settle`).
+    `trail` is the issues that led here, to catch issues that depend on each other."""
+    if settle and time.time() - os.path.getmtime(path) < ISSUE_SETTLE_SECS:
+        raise IssueSettling(path)
+    read_issue(path)
+    trail = (*trail, os.path.basename(path))
+    for name in issue_depends(path):
+        if name in trail:
+            circle = " -> ".join([*trail[trail.index(name):], name])
+            raise ChiefError("it depends on itself" if len(trail) == 1 and name == trail[0] else
+                             f"issues depend on each other: {circle}")
+        state, dep = find_issue(name)
+        if state == "done":
+            if not has_result(dep):
+                raise ChiefError(f"it depends on {name}, which is in done/ without a \"## Result\" section")
+        elif state == "todo":
+            try:
+                return next_issue(dep, settle, trail)
+            except ChiefError as e:
+                raise ChiefError(f"it depends on {name}, which can't start: {e}") from None
+        elif state == "doing":
+            raise ChiefError(f"it depends on {name}, which is being solved")  # only seen by `ls`
+        else:
+            raise ChiefError(f"it depends on {name}, which is in neither todo/ nor done/")
+    return path
 
 
 def issue_tab_name(path):
@@ -882,7 +955,7 @@ def spawn_issue(path):
 
 def issues_step(memo, dry_run=False):
     """One look at the issue queue: an issue whose tab has closed goes to done, and when nothing is being solved,
-    the first issue in todo starts.
+    the first issue in todo starts, after the issues its `depends:` line names (see next_issue).
 
     `memo` is the poller's memory, and is never saved. "seen" holds the issues in doing whose tab this poller has
     seen open; "said" holds what it has already reported about a file in todo, so each thing is said once.
@@ -912,24 +985,23 @@ def issues_step(memo, dry_run=False):
                 log(f"issue {label}: in doing with no tab (was it interrupted?); back in todo")
         if issue_files("doing"):
             return
-    for path in issue_files("todo"):
-        label = os.path.basename(path)
+    for first in issue_files("todo"):
         try:
-            changed = os.path.getmtime(path)
+            changed = os.path.getmtime(first)
+            path = next_issue(first)  # `first`, or what it depends on
+            folder, title = read_issue(path)
+        except IssueSettling:
+            return  # maybe still being written: look again next time, and keep the order
         except OSError:
             continue  # gone since it was listed
-        if time.time() - changed < ISSUE_SETTLE_SECS:
-            return  # maybe still being written: look again next time, and keep the order
-        try:
-            folder, title = read_issue(path)
-        except OSError:
-            continue
         except ChiefError as e:
-            if said.get(path) != ("skipped", changed):  # again only once the file has changed
-                said[path] = ("skipped", changed)
+            label = os.path.basename(first)
+            if said.get(first) != ("skipped", changed, str(e)):  # again only once the file or the reason has changed
+                said[first] = ("skipped", changed, str(e))
                 log(f"issue {label} skipped: {e}")
                 notify(f"tos chief: can't start issue {label}", str(e))
             continue
+        label = os.path.basename(path)
         if dry_run:
             if said.get(path) != "dry-run":
                 said[path] = "dry-run"
@@ -946,7 +1018,9 @@ def issues_step(memo, dry_run=False):
             return
         seen.add(doing_path)
         said.pop(path, None)
-        log(f"opened tab {issue_tab_name(doing_path)}: {title}")
+        said.pop(first, None)
+        log(f"opened tab {issue_tab_name(doing_path)}: {title}"
+            + (f" (first, because {os.path.basename(first)} depends on it)" if path != first else ""))
         notify(f"tos chief: started issue - {title}", folder)
         return
 
@@ -1544,10 +1618,13 @@ def cmd_ls(a):
         print(f"issues in {issues_dir()}:")
         rows = [(p, "doing") for p in issue_files("doing")] + [(p, "todo") for p in issue_files("todo")]
         for p, state in rows:
+            title, why = os.path.basename(p), ""
             try:
-                title, why = read_issue(p)[1], ""
+                title = read_issue(p)[1]
+                first = next_issue(p, settle=False) if state == "todo" else p
+                why = f" (after {os.path.basename(first)})" if first != p else ""
             except (ChiefError, OSError) as e:
-                title, why = os.path.basename(p), f" (skipped: {e})"
+                why = f" (skipped: {e})"
             print(f"  {state:<6} {issue_tab_name(p):<28} {title[:50]}{why}")
         print(f"  done   {len(issue_files('done'))}")
     if os.path.exists(STATE_FILE):
