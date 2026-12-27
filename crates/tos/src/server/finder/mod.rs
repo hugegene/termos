@@ -1,6 +1,7 @@
 //! The built-in finder: two panes drawn by the server, the file list (`Pane::Finder`, which owns this state)
-//! and the preview (`Pane::Preview`, which points at it). Enter opens Neovim in an embedded terminal inside the
-//! preview pane. Plan: docs/plans/2026-11-05-finder-divider.md.
+//! and the preview (`Pane::Preview`, which points at it). The finder shows files and never changes what is in
+//! one: no editor, and the grid is a table to copy from. Plans: docs/plans/2026-11-05-finder-divider.md,
+//! docs/plans/2026-12-27-finder-view-only.md.
 
 pub mod find;
 mod grid;
@@ -35,10 +36,8 @@ use ratatui::text::Line;
 use select::{Making, Selection};
 
 use super::Ev;
-use super::editor::Editor;
 use super::layout::inner;
-use super::pane::TermPane;
-use super::render::{Cursor, FOCUS, TermDecor, draw_frame, draw_term, fill, frame_title_room, put_str};
+use super::render::{FOCUS, draw_frame, fill, frame_title_room, put_str};
 use crate::protocol::PaneId;
 use view::{Body, View};
 
@@ -70,8 +69,6 @@ pub struct FinderState {
     #[serde(default)]
     pub hide_hidden: bool,
     pub scroll: usize,
-    /// The file open in the editor.
-    pub editing: Option<PathBuf>,
     /// PDFs show their pages instead of their text (`t`).
     #[serde(default)]
     pub pdf_pages: bool,
@@ -110,8 +107,6 @@ pub struct ImageSlot {
 /// What the server should do after a finder key or click.
 pub enum Action {
     None,
-    /// Open Neovim on the file, in the preview pane, and focus it.
-    OpenEditor(PathBuf),
     /// Show a short message on the status bar.
     Flash(String),
     /// Move focus to the finder's preview pane.
@@ -181,18 +176,10 @@ pub struct Finder {
     cell_px: (u16, u16),
     /// The newest request's number, shared with the worker.
     seq: Arc<AtomicU64>,
-    /// The embedded editor's pane, while editing.
-    pub editor: Option<PaneId>,
-    /// Which editor that is, and the caption naming its keys ("editing · Ctrl+s save · Ctrl+e close").
-    editor_kind: Option<Editor>,
-    editor_caption: String,
-    /// The CSV grid editor, while editing a CSV file, or a spreadsheet shown in the grid read-only.
+    /// The grid, while a CSV file or a spreadsheet is open in it: a table to move around in and copy from.
     grid: Option<grid::Grid>,
     /// The sheet a spreadsheet's preview shows (`[` and `]`), from 0. Back to 0 for each new file.
     sheet: usize,
-    pub editing: Option<PathBuf>,
-    /// The editor or grid was opened from the list, so focus goes back there when it closes.
-    edit_from_list: bool,
     /// The file list's pane.
     list_rect: Rect,
     /// The preview's pane.
@@ -430,13 +417,8 @@ impl Finder {
             crop: RefCell::new(None),
             cell_px: super::images::DEFAULT_CELL,
             seq: seq.clone(),
-            editor: None,
-            editor_kind: None,
-            editor_caption: String::new(),
             grid: None,
             sheet: 0,
-            editing: None,
-            edit_from_list: false,
             list_rect: rect,
             preview_rect: rect,
             frames,
@@ -461,7 +443,6 @@ impl Finder {
             selected: self.current().map(|e| e.name.clone()),
             hide_hidden: !self.show_hidden,
             scroll: self.scroll,
-            editing: self.editing.clone(),
             pdf_pages: self.pdf_pages,
             pdf_zoom: self.pdf_zoom,
         }
@@ -479,13 +460,13 @@ impl Finder {
 
     // ----- layout -----
 
-    /// Where preview content (and the editor and grid) goes in a preview pane at `p`: inside its box, or below
+    /// Where preview content (and the grid) goes in a preview pane at `p`: inside its box, or below
     /// its header line.
     fn body_of(&self, p: Rect) -> Rect {
         if self.frames { inner(p) } else { Rect::new(p.x, p.y + 1, p.width, p.height.saturating_sub(1)) }
     }
 
-    /// Where preview content (and the editor and grid) goes in the preview pane.
+    /// Where preview content (and the grid) goes in the preview pane.
     pub fn body_rect(&self) -> Rect {
         self.body_of(self.preview_rect)
     }
@@ -849,33 +830,6 @@ impl Finder {
         }
     }
 
-    /// The editor or grid was opened from the list (so focus goes back there when it closes).
-    pub fn edit_from_list(&self) -> bool {
-        self.edit_from_list
-    }
-
-    /// The editor started in pane `id` on `path`; `kind` says which, for the hints.
-    pub fn editor_opened(&mut self, id: PaneId, path: PathBuf, kind: Editor) {
-        self.editor = Some(id);
-        self.editing = Some(path);
-        self.editor_caption = format!("editing · {}", kind.keys());
-        self.editor_kind = Some(kind);
-    }
-
-    /// The editor or the grid is open, so Ctrl+s saves rather than starting scroll mode.
-    pub fn is_editing(&self) -> bool {
-        self.editor.is_some() || self.grid.is_some()
-    }
-
-    /// The editor closed: show the (possibly changed) file again.
-    pub fn editor_closed(&mut self) {
-        self.editor = None;
-        self.editor_kind = None;
-        self.editing = None;
-        self.reload();
-        self.request_preview(true);
-    }
-
     fn line_count(&self) -> usize {
         if let Some(p) = &self.pdf {
             return p.lines.len();
@@ -891,13 +845,7 @@ impl Finder {
         self.scroll = self.scroll.saturating_add_signed(delta).min(max);
     }
 
-    fn editable(&self) -> Option<PathBuf> {
-        let entry = self.current()?;
-        (!entry.is_dir && finder_core::detect(&entry.path).is_editable()).then(|| entry.path.clone())
-    }
-
     /// Enter / double-click in the list goes in, as `→` does: it opens a folder, or focuses a file's preview.
-    /// Editing is Enter in the preview (`edit_current`).
     fn activate(&mut self) -> Action {
         let Some(entry) = self.current().cloned() else { return Action::None };
         if entry.is_dir {
@@ -941,7 +889,7 @@ impl Finder {
         Action::None
     }
 
-    /// Opens sheet `index` of a spreadsheet in the grid, read-only, keeping the place in `keep`'s grid.
+    /// Opens sheet `index` of a spreadsheet in the grid, keeping the place in `keep`'s grid.
     fn open_sheet(&mut self, path: &Path, index: usize, keep: Option<&grid::Grid>) -> Action {
         match finder_core::sheet::read(path, index, grid::MAX_ROWS) {
             Ok(sheet) => {
@@ -959,40 +907,27 @@ impl Finder {
         }
     }
 
-    /// Edits the selected file: CSV and TSV in the grid, other text in Neovim. Both show in the preview pane,
-    /// which gets focus. `from_list` says focus goes back to the list afterwards.
-    fn edit_current(&mut self, from_list: bool) -> Action {
+    /// `Enter` in the preview: a CSV file or a spreadsheet opens in the grid, a table to move around in and copy
+    /// cells from. Any other file gets a line saying the finder doesn't edit, which is what `Enter` did until
+    /// 2026-12-27.
+    fn open_grid(&mut self) -> Action {
         if let Some(path) = self.selected_sheet() {
-            self.edit_from_list = from_list;
             let index = if self.preview_path.as_ref() == Some(&path) { self.sheet } else { 0 };
             return self.open_sheet(&path, index, None);
         }
-        let Some(path) = self.editable() else { return self.cant_edit() };
-        self.edit_from_list = from_list;
-        let finder_core::Kind::Csv { delimiter } = finder_core::detect(&path) else {
-            return Action::OpenEditor(path);
+        let Some(entry) = self.current().filter(|e| !e.is_dir) else { return Action::None };
+        let Kind::Csv { delimiter } = finder_core::detect(&entry.path) else {
+            return Action::Flash("the finder doesn't edit files: o opens it in its default app".into());
         };
-        match grid::Grid::open(&path, delimiter) {
-            Ok(g) => {
-                self.grid = Some(g);
+        match grid::Grid::open(&entry.path, delimiter) {
+            Ok(mut g) => {
                 let body = self.body_rect();
-                if let Some(g) = self.grid.as_mut() {
-                    g.resize(body.width, body.height);
-                }
+                g.resize(body.width, body.height);
+                self.grid = Some(g);
                 Action::FocusPreview
             }
             Err(e) => Action::Flash(e),
         }
-    }
-
-    /// Enter on a file tos can't edit: say so, and point to `o`.
-    fn cant_edit(&self) -> Action {
-        let Some(entry) = self.current().filter(|e| !e.is_dir) else { return Action::None };
-        let what = match entry.path.extension() {
-            Some(ext) => format!(".{}", ext.to_string_lossy()),
-            None => entry.name.clone(),
-        };
-        Action::Flash(format!("tos can't edit {what}; o opens it in its default app"))
     }
 
     // ----- links -----
@@ -1143,7 +1078,11 @@ impl Finder {
             }
             _ if start => {
                 if self.text_lines().is_some_and(|(l, _)| !l.is_empty()) {
-                    self.selection = Some(Selection::keys(self.text_top()));
+                    // From the line `/` found, if it's on screen: find a word, then select from there.
+                    let (top, rows) = (self.text_top(), self.preview_rows());
+                    let found = self.finding().and_then(|f| f.find.current()).map(|hit| hit.line);
+                    let line = found.filter(|l| (top..top + rows).contains(l)).unwrap_or(top);
+                    self.selection = Some(Selection::keys(line));
                 }
                 Some(Action::None)
             }
@@ -1296,9 +1235,6 @@ impl Finder {
                     self.grid = None;
                     self.reload();
                     self.request_preview(true);
-                    if self.edit_from_list {
-                        return Action::FocusFiles;
-                    }
                 }
                 grid::Outcome::Sheet(index) => {
                     let old = self.grid.take();
@@ -1326,13 +1262,6 @@ impl Finder {
         }
         if preview && let Some(action) = self.selection_key(key, ctrl, g_pending) {
             return action;
-        }
-        // E edits any text file in Neovim, CSV included.
-        if key.code == KeyCode::Char('E')
-            && let Some(p) = self.editable()
-        {
-            self.edit_from_list = !preview;
-            return Action::OpenEditor(p);
         }
         let page = self.list_rows() as isize;
         if self.filtering {
@@ -1392,7 +1321,7 @@ impl Finder {
                 KeyCode::Char('g') => self.pending_g = true,
                 KeyCode::Home => self.scroll = 0,
                 KeyCode::Char('G') | KeyCode::End => self.scroll_by(isize::MAX / 2),
-                KeyCode::Enter | KeyCode::Char('e') => return self.edit_current(false),
+                KeyCode::Enter => return self.open_grid(),
                 KeyCode::Char('n') if self.finding().is_some() => return self.find_step(true),
                 KeyCode::Char('N') if self.finding().is_some() => return self.find_step(false),
                 // The first Esc clears what was found; the next goes back to the list.
@@ -1420,7 +1349,6 @@ impl Finder {
                 }
                 return Action::FocusPreview;
             }
-            KeyCode::Char('e') => return self.edit_current(true),
             KeyCode::Char('m') => self.open_menu_at_selection(),
             KeyCode::Char('h') | KeyCode::Left | KeyCode::Backspace => self.up(),
             KeyCode::Char('.') => {
@@ -1527,14 +1455,12 @@ impl Finder {
 
     /// The status bar's caption, for the file list or (with `preview`) the preview pane. Only keys that work here, the most useful first, as the status bar drops hints
     /// from the end when there isn't room. No label, and nothing for keys every list and viewer has (arrows to move
-    /// and scroll). Plan: docs/plans/2026-11-11-grid-copy-and-open-in-app.md (E, K).
+    /// and scroll). Plan: docs/plans/2026-11-11-grid-copy-and-open-in-app.md.
     pub fn hint(&self, preview: bool) -> &str {
         if let Some(h) = self.popup_hint() {
             return h;
         } else if let Some(g) = &self.grid {
             return g.hint();
-        } else if self.editor.is_some() {
-            return &self.editor_caption;
         } else if self.filtering {
             return "filter: type to narrow · Enter keep · Esc clear";
         } else if !preview {
@@ -1551,7 +1477,7 @@ impl Finder {
             return if f.typing.is_some() {
                 "type to find · Enter keep · Esc cancel"
             } else {
-                "n next · N previous · Esc clear · / find again"
+                "n next · N previous · v select · Esc clear · / find again"
             };
         }
         let back = !self.history.is_empty();
@@ -1569,15 +1495,18 @@ impl Finder {
         if self.sheet_view().is_some() {
             return "Enter grid · o app · [ ] sheet · / find · ←→ focus";
         }
-        if self.editable().is_some() {
+        if matches!(self.preview_kind, Some(Kind::Csv { .. })) {
             return if back {
-                "Enter edit · o app · [ ] page · / find · Backspace back · ←→ focus · v select"
+                "Enter grid · o app · [ ] page · / find · Backspace back · ←→ focus · v select"
             } else {
-                "Enter edit · o app · [ ] page · / find · ←→ focus · v select"
+                "Enter grid · o app · [ ] page · / find · ←→ focus · v select"
             };
         }
         // Text to scroll, or a picture, a video or nothing much.
-        let pages = matches!(self.preview_kind, Some(Kind::Docx | Kind::Pptx | Kind::Dir));
+        let pages = matches!(
+            self.preview_kind,
+            Some(Kind::Markdown | Kind::Html | Kind::Text { .. } | Kind::Docx | Kind::Pptx | Kind::Dir)
+        );
         match (pages, back) {
             (true, false) => "o app · [ ] page · / find · ←→ focus · v select",
             (true, true) => "o app · [ ] page · / find · Backspace back · ←→ focus · v select",
@@ -1591,7 +1520,7 @@ impl Finder {
     /// Draws the file list into its pane at `list`. `accent` colours the frame when the pane has focus.
     pub fn render_list(&self, buf: &mut Buffer, list: Rect, focused: bool, accent: Color) {
         let bold = Style::default().add_modifier(Modifier::BOLD);
-        let active = focused && self.editor.is_none() && self.grid.is_none();
+        let active = focused && self.grid.is_none();
         // While hidden files are left out, the title says how many, so a folder doesn't look emptier than it is.
         let hidden = if self.hidden > 0 { format!("{} hidden", self.hidden) } else { String::new() };
         if self.frames {
@@ -1611,25 +1540,23 @@ impl Finder {
         self.render_entries(buf, self.entries_rect(list), active);
     }
 
-    /// Draws the preview into its pane at `preview`: the file's preview, the editor or the CSV grid. With
-    /// `images`, a picture is left blank and handed back for the server to draw; otherwise it's drawn as blocks.
+    /// Draws the preview into its pane at `preview`: the file's preview, or the grid. With `images`, a picture
+    /// is left blank and handed back for the server to draw; otherwise it's drawn as blocks.
     pub fn render_preview(
         &self,
         buf: &mut Buffer,
         preview: Rect,
         focused: bool,
         accent: Color,
-        editor: Option<&TermPane>,
         images: Option<&mut Vec<ImageSlot>>,
-    ) -> Option<Cursor> {
+    ) {
         let bold = Style::default().add_modifier(Modifier::BOLD);
         let frame_style = |active: bool| if active { bold.fg(accent) } else { Style::default() };
         let header = Rect::new(preview.x, preview.y, preview.width, 1);
         let body = self.body_of(preview);
         let name = self
-            .editing
+            .preview_path
             .as_ref()
-            .or(self.preview_path.as_ref())
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
@@ -1645,21 +1572,7 @@ impl Finder {
                 put_str(buf, header.x + w, header.y, &info, Style::default().fg(Color::DarkGray), header.width - w);
             }
             g.render(buf, body, focused);
-            return None;
-        }
-        if let Some(editor) = editor {
-            let hint = self.editor_kind.as_ref().map(Editor::keys).unwrap_or_default();
-            let hint = hint.as_str();
-            if self.frames {
-                draw_frame(buf, preview, &format!("✎ {name}"), hint, frame_style(preview_active));
-            } else {
-                let label = format!(" ✎ {name} ");
-                let w = put_str(buf, header.x, header.y, &label, bold.fg(Color::Black).bg(Color::Yellow), header.width);
-                let hint = format!("  {hint}");
-                put_str(buf, header.x + w, header.y, &hint, Style::default().fg(Color::DarkGray), header.width - w);
-            }
-            let decor = TermDecor { show_cursor: focused, ..TermDecor::default() };
-            return draw_term(buf, body, editor, &decor);
+            return;
         }
         let pdf_info = self.pdf.as_ref().map(|p| {
             let size =
@@ -1695,13 +1608,13 @@ impl Finder {
         }
         if let Some(p) = &self.pdf {
             self.render_pdf(buf, p, body, images);
-            return None;
+            return;
         }
         let Some(view) = &self.view else {
             if self.preview_path.is_some() {
                 put_str(buf, body.x + 1, body.y, "…", Style::default().fg(Color::DarkGray), body.width);
             }
-            return None;
+            return;
         };
         match &view.body {
             Body::Lines(lines) => {
@@ -1724,7 +1637,6 @@ impl Finder {
                 }
             }
         }
-        None
     }
 
     /// Draws a picture as half-blocks, keeping the blocks for the next frame.
@@ -1856,10 +1768,10 @@ impl Finder {
     }
 
     /// The preview pane as plain text, for `tos dump-screen`.
-    pub fn preview_text(&self, editor: Option<&TermPane>) -> String {
+    pub fn preview_text(&self) -> String {
         let area = Rect::new(0, 0, self.preview_rect.width, self.preview_rect.height);
         let mut buf = Buffer::empty(area);
-        self.render_preview(&mut buf, area, false, FOCUS, editor, None);
+        self.render_preview(&mut buf, area, false, FOCUS, None);
         buffer_text(&buf)
     }
 }
@@ -2019,7 +1931,7 @@ mod tests {
         assert_eq!(f.hint(true), "Ctrl+c copy · Esc clear");
         // The selection is drawn reversed, from "m" (column 38) to "u" (column 40).
         let mut buf = Buffer::empty(Rect::new(0, 0, 70, 10));
-        f.render_preview(&mut buf, f.preview_rect, true, FOCUS, None, None);
+        f.render_preview(&mut buf, f.preview_rect, true, FOCUS, None);
         let rev = |x, y| buf[(x, y)].modifier.contains(Modifier::REVERSED);
         assert!(!rev(37, 1) && rev(38, 1) && rev(35, 2) && rev(40, 2) && !rev(41, 2));
 
@@ -2049,8 +1961,8 @@ mod tests {
         preview_key(&mut f, KeyCode::Char('v'), none);
         assert_eq!(f.hint(true), "j/k extend · y copy · Esc cancel");
         preview_key(&mut f, KeyCode::Char('j'), none);
-        // Other keys do nothing while selecting: `E` doesn't open the editor.
-        assert!(matches!(preview_key(&mut f, KeyCode::Char('E'), none), Action::None));
+        // Other keys do nothing while selecting: `o` doesn't open the file in its app.
+        assert!(matches!(preview_key(&mut f, KeyCode::Char('o'), none), Action::None));
         let (text, what) = copied(preview_key(&mut f, KeyCode::Char('y'), none));
         assert_eq!((text.as_str(), what.as_str()), ("fn main() {\n    run();", "2 lines"));
         assert!(f.selection.is_none());
@@ -2088,7 +2000,7 @@ mod tests {
     }
 
     fn preview_header(f: &Finder) -> String {
-        f.preview_text(None).lines().next().unwrap_or_default().to_owned()
+        f.preview_text().lines().next().unwrap_or_default().to_owned()
     }
 
     #[test]
@@ -2105,14 +2017,14 @@ mod tests {
         assert_eq!(f.scroll, 0);
         // The current match is orange, from column 36 on row 6 (the header, then lines 0 to 4).
         let mut buf = Buffer::empty(Rect::new(0, 0, 70, 10));
-        f.render_preview(&mut buf, f.preview_rect, true, FOCUS, None, None);
+        f.render_preview(&mut buf, f.preview_rect, true, FOCUS, None);
         assert_eq!(buf[(35, 6)].bg, Color::Reset);
         assert_eq!(buf[(36, 6)].bg, Color::Indexed(208));
         assert_eq!(buf[(41, 6)].bg, Color::Indexed(208));
         assert_eq!(buf[(42, 6)].bg, Color::Reset);
 
         preview_key(&mut f, KeyCode::Enter, none);
-        assert_eq!(f.hint(true), "n next · N previous · Esc clear · / find again");
+        assert_eq!(f.hint(true), "n next · N previous · v select · Esc clear · / find again");
         assert_eq!(preview_header(&f), " notes.txt  /Needle · match 1 of 3");
         // n: line 40 is off screen, so it scrolls there, two lines below the top.
         preview_key(&mut f, KeyCode::Char('n'), none);
@@ -2163,6 +2075,61 @@ mod tests {
         preview_key(&mut f, KeyCode::Char('v'), none);
         assert!(f.selection.is_none());
         assert_eq!(preview_header(&f), " notes.txt  /qv▏ · no match");
+    }
+
+    #[test]
+    fn v_after_a_find_starts_at_the_found_line() {
+        let (mut f, _rx, _dir) = needle_preview();
+        let none = KeyModifiers::NONE;
+        // "needle" is found on line 5, which is on screen: v starts there, not on the first line.
+        preview_key(&mut f, KeyCode::Char('/'), none);
+        type_keys(&mut f, "needle");
+        preview_key(&mut f, KeyCode::Enter, none);
+        preview_key(&mut f, KeyCode::Char('v'), none);
+        preview_key(&mut f, KeyCode::Char('j'), none);
+        let (text, what) = copied(preview_key(&mut f, KeyCode::Char('y'), none));
+        assert_eq!((text.as_str(), what.as_str()), ("needle 5\nline 6", "2 lines"));
+        // Scrolled away from it, v starts at the first line on screen, as it does with nothing found.
+        for _ in 0..10 {
+            preview_key(&mut f, KeyCode::Char('j'), none);
+        }
+        preview_key(&mut f, KeyCode::Char('v'), none);
+        assert_eq!(f.selection.as_ref().map(|s| s.anchor.0), Some(10));
+    }
+
+    /// Plan: docs/plans/2026-12-27-finder-view-only.md.
+    #[test]
+    fn enter_opens_the_grid_for_a_table_and_nothing_edits() {
+        let (mut f, _rx, _dir) = code_preview();
+        let none = KeyModifiers::NONE;
+        assert_eq!(f.hint(true), "o app · [ ] page · / find · ←→ focus · v select");
+        let Action::Flash(said) = preview_key(&mut f, KeyCode::Enter, none) else { panic!("no message") };
+        assert_eq!(said, "the finder doesn't edit files: o opens it in its default app");
+        // The keys that used to open the editor do nothing, in the preview and in the list.
+        assert!(matches!(preview_key(&mut f, KeyCode::Char('e'), none), Action::None));
+        assert!(matches!(preview_key(&mut f, KeyCode::Char('E'), KeyModifiers::SHIFT), Action::None));
+        assert!(matches!(f.handle_key(&KeyEvent::new(KeyCode::Char('e'), none), false), Action::None));
+        assert!(f.grid.is_none());
+
+        // A CSV file opens in the grid, where `e` changes nothing and `q` closes.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("sales.csv"), "month,loaves\nJan,410\n").unwrap();
+        let (mut f, rx) = finder(dir.path(), false);
+        f.resize_preview(Rect::new(30, 0, 40, 10), (8, 16));
+        while f.view.is_none() {
+            if let Ev::Finder(_, ev) = rx.recv_timeout(Duration::from_secs(10)).expect("a preview") {
+                f.on_event(ev);
+            }
+        }
+        assert!(f.hint(true).starts_with("Enter grid · o app"), "{}", f.hint(true));
+        assert!(matches!(preview_key(&mut f, KeyCode::Enter, none), Action::FocusPreview));
+        assert!(f.grid.is_some());
+        assert!(!f.hint(true).contains("edit") && !f.hint(true).contains("save"), "{}", f.hint(true));
+        preview_key(&mut f, KeyCode::Char('e'), none);
+        type_keys(&mut f, "9");
+        preview_key(&mut f, KeyCode::Char('q'), none);
+        assert!(f.grid.is_none());
+        assert_eq!(std::fs::read_to_string(dir.path().join("sales.csv")).unwrap(), "month,loaves\nJan,410\n");
     }
 
     #[test]

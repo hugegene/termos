@@ -10,11 +10,11 @@
 **Drop all desktop apps, use `tos`.**
 
 termos (`tos`), short for terminal OS, is a terminal workspace with a terminal file finder built in. It does the
-jobs of your file manager, your file viewers and tmux: browse, preview and edit files, keep sessions alive through
-reboots, and run AI coding agents side by side, all in one program. Its `tos chief` opens a Claude tab for each
+jobs of your file manager, your file viewers and tmux: browse and preview files, find and copy what's in them,
+keep sessions alive through reboots, and run AI coding agents side by side, all in one program. Its `tos chief` opens a Claude tab for each
 pull request that needs you and for each task in your own queue.
 
-![tos as a companion for Claude Code, in 33 seconds: a finder tab; tos claude in a new tab writing plan.md, which opens in the docs pane beside it; lines copied from the docs pane and pasted into Claude's prompt; back in the finder, / finds plan.md; then a web page edited in Neovim, a PDF page and a picture](docs/images/demo-short.gif)
+![tos as a companion for Claude Code, in 35 seconds: a finder tab; tos claude in a new tab writing a plan into a folder, plans, which opens in the docs pane beside it; back in the finder, into the folder, where the plan is previewed; / finds a word in it, v, j and y copy the lines of that step, and Ctrl+Shift+v pastes them into Claude's prompt; then out of the folder: a web page shown as formatted text, a spreadsheet, a PDF page and a picture](docs/images/demo-short.gif)
 
 ```bash
 curl -fsSL https://github.com/hugegene/termos/releases/latest/download/install.sh | sh
@@ -23,9 +23,9 @@ tos attach           # start a session, or go back to the one running
 ```
 
 <details>
-<summary><b>Watch the full tour</b> (2 minutes, with every key shown)</summary>
+<summary><b>Watch the full tour</b> (a minute and a half, with every key shown)</summary>
 
-![tos: attaching from a shell and opening a finder tab; tos claude in a new tab writing plan.md, which opens in the docs pane on the right; V, j and y copy its first lines, and Ctrl+Shift+v pastes them into Claude's prompt; back in the finder, / finds plan.md, rendered; then the finder editing HTML in Neovim, a video frame, a Word document, a spreadsheet, editing Markdown, a PDF's text and pages, editing a CSV in the grid, and an image](docs/images/finder-demo.gif)
+![tos: attaching from a shell and opening a finder tab; tos claude in a new tab writing a plan into a folder, plans, which opens in the docs pane on the right; back in the finder, the arrow keys go into the folder and the plan is previewed, rendered; / finds a word in it, v, j and y copy the lines of that step, and Ctrl+Shift+v pastes them into Claude's prompt; then the finder goes back out of the folder and previews a web page as formatted text, a video frame, a Word document, a spreadsheet and its second sheet, Markdown, a PDF's text and pages, a CSV as a grid with cells selected and copied, and a picture](docs/images/finder-demo.gif)
 
 </details>
 
@@ -37,12 +37,13 @@ tos attach           # start a session, or go back to the one running
 | A PDF reader | a PDF's text, or its pages as images, with zoom |
 | An image viewer | real images in Ghostty, kitty, WezTerm, iTerm2 and xterm (with sixel) |
 | A video player, for a look | its length, size and a frame; `o` plays it |
-| A text editor, for quick edits | Neovim inside the preview: `Ctrl+s` saves, `Ctrl+e` closes |
-| Excel or Numbers, for a quick look | spreadsheets as tables, and CSV edited in a grid |
+| A text editor, to read and copy | code, Markdown and HTML shown formatted: `/` finds a word, `v` selects lines, `y` copies them |
+| Excel or Numbers, for a quick look | spreadsheets and CSV as tables, with a grid to select and copy cells |
 | Word or PowerPoint, for reading | documents and slides shown as Markdown |
 | tmux or zellij | tabs, splits and sessions that come back after a reboot, with zellij's keys (tmux's are opt-in) |
 
-Some jobs still need the app: `tos` can't save spreadsheets or Word files, and `o` opens them there.
+Some jobs still need the app: the finder shows files and doesn't change them. `o` opens a file in its app, and
+`tos edit FILE` opens it in an editor in a new pane.
 
 ## Why termos?
 
@@ -54,7 +55,8 @@ language.
 ## AI agents side by side
 
 Run Claude Code, Codex or any other agent in a tab, and keep the finder open next to it. The files it writes
-appear in the finder straight away, previewed and ready to edit. Sessions keep running when you close the
+appear in the finder straight away, previewed: find a word in one, select a few lines and paste them back to
+the agent. Sessions keep running when you close the
 window, so an agent can work while you're away, and `tos` takes you back to it.
 
 Start it as `tos claude` (or `tos codex`, `tos agy`, `tos agent`, `tos grok`, `tos gemini`), and each Markdown
@@ -106,7 +108,8 @@ Upgrade with `tos update`.
 - **Upgrading:** `tos update`. Each version lives in `~/.local/share/termos/versions/`, `~/.local/bin/tos`
   links to the current one, and the one before is kept. Sessions show a note in the status bar when a newer
   release is out (at most one check a day; `TOS_NO_UPDATE_CHECK=1` turns it off).
-- **Optional programs:** Neovim (editing text; without it, nano), poppler (PDF), ffmpeg (video previews), mpv
+- **Optional programs:** Neovim (for `tos edit` and editing the scrollback; without it, nano), poppler (PDF),
+  ffmpeg (video previews), mpv
   (playing videos) and gio or trash.
   `tos` names the package when one is missing.
 
@@ -181,18 +184,16 @@ fullscreen; to pass it on, add `keybind = ctrl+enter=unbind` to its config.
 - **Moving:** the arrows move; `←` and `→` move focus between the file list and the preview, and up and into
   folders. `Enter` in the list does what `→` does. `[` `]` page through a preview. `/` filters, `.` hides hidden
   files (shown by default).
-- **Editing:** `Enter` in the preview edits in tos: Neovim for text, the grid for CSV and spreadsheets. In both,
-  `Ctrl+s` saves and `Ctrl+e` closes, the same on Mac and Linux (`Alt+s` and `Alt+q` work too, but on a Mac they
-  need the terminal's Option-as-Alt setting). Where tos can't edit a file, the caption doesn't offer `Enter`.
-- **Without Neovim:** `Enter` opens nano instead (`Ctrl+s` saves, `Ctrl+x` closes), or without nano your
-  `$VISUAL` or `$EDITOR`, else `vi` (`Esc` `:wq`), each with its own keys. tos says once how to install Neovim.
-  `TOS_EDITOR` picks any editor.
+- **No editing:** the finder shows files and never changes what's in one. `o` opens a file in its default app.
+  `tos edit FILE` opens it in an editor in a new pane: Neovim, where `Ctrl+s` saves and `Ctrl+e` closes; without
+  Neovim, nano; without nano, your `$VISUAL` or `$EDITOR`, else `vi`. `TOS_EDITOR` picks any editor.
 - **Finding a word:** `/` in the preview finds in it as you type, highlighting every match; `Enter` keeps them,
   `n` and `N` go to the next and previous, and `Esc` clears them. Case is ignored. The docs pane does the same in
   its open file.
 - **Copying:** drag over a preview to select text; letting go copies it, and `Ctrl+c` copies it again. `v`
-  selects whole lines from the keyboard: `j`/`k` extend, `y` or `Ctrl+c` copies, `Esc` cancels. A code file's line
-  numbers aren't copied, and Markdown copies as shown (`E` opens the source).
+  selects whole lines from the keyboard: `j`/`k` extend, `y` or `Ctrl+c` copies, `Esc` cancels. It starts at the
+  line `/` found, if that line is on screen, else at the first line on screen: find a word, then copy from there.
+  A code file's line numbers aren't copied, and Markdown copies as shown.
 - **Opening in an app:** `o` opens any file or folder in its default app (`xdg-open`, or `open` on macOS), on the
   screen of the terminal you pressed it in.
 - **The menu:** right-click a file, or press `m`, to rename it, copy its name or path, make a new file or folder
@@ -201,10 +202,10 @@ fullscreen; to pass it on, add `keybind = ctrl+enter=unbind` to its config.
 
 **Images** show for real in terminals that support kitty, iTerm2 or sixel images (Ghostty, kitty,
 WezTerm, iTerm2, xterm with sixel), and as coloured blocks elsewhere. Force one with
-`TOS_IMAGES=kitty|iterm2|sixel|blocks`. Enter in a `.csv`/`.tsv` preview opens a **grid editor**: arrows move,
-`e` edits a cell, `a`/`A` add a row or column, `d`/`D` delete one, `u` undoes, `Ctrl+s` saves and `q` or `Ctrl+e` closes.
-`v` (or `V` for whole rows, or a mouse drag) selects a range of cells, and `y` or `Ctrl+c` copies it as tab-separated text,
-which spreadsheet apps paste as cells. `E` opens any text file in Neovim.
+`TOS_IMAGES=kitty|iterm2|sixel|blocks`. Enter in a `.csv`/`.tsv` preview opens the **grid**, a table to move
+around in: arrows move, `v` (or `V` for whole rows, or a mouse drag) selects a range of cells, and `y` or `Ctrl+c`
+copies it as tab-separated text, which spreadsheet apps paste as cells. `q` or `Ctrl+e` closes it. The grid
+doesn't change the file.
 
 **PDFs** in the finder show their text; `t` shows each page as an image (`+`/`-` zoom, `0` fit width), and `t`
 again goes back to the text. `[` `]` page in both. This needs poppler (`sudo apt install poppler-utils`, or
@@ -217,7 +218,7 @@ forwarding, there's nowhere to show it.
 
 **Spreadsheets** (`.xlsx`, `.xlsm`, `.xlsb`, `.xls`, `.ods`) show their first sheet as a table, with formulas'
 last values and dates as `2026-11-07`; `[` `]` in the preview change sheet. `Enter` in the preview opens the
-sheet in the grid, **read-only** (`tos` can't save these formats), where you can select and copy cells.
+sheet in the grid, where you can select and copy cells.
 **Word** (`.docx`) and **PowerPoint** (`.pptx`) files show as Markdown: headings, lists, tables, bold and italic,
 and a section per slide. Old `.doc` and `.ppt` files aren't read.
 
@@ -250,7 +251,7 @@ Keys can run commands. Add zellij-style `bind` blocks to `~/.config/termos/confi
 - **Demo:** `python3 scripts/demo/record.py` records the GIFs above again, on a virtual display: the short
   `docs/images/demo-short.gif`, the full tour `finder-demo.gif`, and `finder-demo.webp`. `--video` and `--image`
   choose what the video and picture steps show. The Claude part needs Claude Code signed in; `--no-claude` leaves
-  it out. See `docs/plans/2026-11-13-finder-demo-gif.md` for what else it needs.
+  it out, and the script writes the plan itself. See `docs/plans/2026-11-13-finder-demo-gif.md` for what else it needs.
 - **Release:** set `version` in `Cargo.toml`, commit, then push a tag `v<version>`.
   `.github/workflows/release.yml` builds each target with `scripts/package.sh` and publishes the release
   with `scripts/install.sh`. See `docs/plans/2026-11-09-distribution.md`.

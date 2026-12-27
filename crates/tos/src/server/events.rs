@@ -161,13 +161,9 @@ impl Server {
         let term = match self.panes.get(&id)? {
             Pane::Term(p) => p,
             Pane::Finder(f) => return Some(lines(f.list_text())),
-            // A finder's editor shows in its preview pane.
-            Pane::Preview { finder } => match self.finder_editor(*finder).and_then(|e| self.term(e)) {
-                Some(p) => p,
-                None => match self.panes.get(finder)? {
-                    Pane::Finder(f) => return Some(lines(f.preview_text(None))),
-                    _ => return None,
-                },
+            Pane::Preview { finder } => match self.panes.get(finder)? {
+                Pane::Finder(f) => return Some(lines(f.preview_text())),
+                _ => return None,
             },
         };
         let full = scrollback.is_some();

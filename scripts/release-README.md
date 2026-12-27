@@ -18,7 +18,7 @@ Then run `tos` to start or attach to the session "main". Later, `tos update` ins
 
 Some previews use other programs if they're installed. When one is missing, `tos` names the package:
 
-- Neovim: editing files
+- Neovim: `tos edit FILE`, and editing a pane's scrollback
 - poppler: PDF previews
 - ffmpeg: video previews
 - gio or trash: deleting to the trash

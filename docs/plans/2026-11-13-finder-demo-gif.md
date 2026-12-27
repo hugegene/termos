@@ -1,6 +1,13 @@
 # Plan: a demo animation for the README
 
-**Status:** done · **Date:** 2026-11-13 · **Changed** (2026-11-13, 2026-11-21 and 2026-12-14, at the user's request):
+**Status:** recorded again 2026-12-27 (the fourth take is in `docs/images/`) · **Date:** 2026-11-13 · **Changed** (2026-11-13, 2026-11-21,
+2026-12-14 and 2026-12-27, at the user's request):
+- **2026-12-27:** the plan goes in a folder, `plans/`, and the finder walks into it. A word is found in the
+  plan's preview, a few lines are selected from there and pasted into Claude. Then the finder goes back out of
+  the folder and shows the other previews. Nothing is edited any more, because
+  [the finder only shows files](2026-12-27-finder-view-only.md). See
+  "The plan in a folder, found and copied in the finder" below, which replaces the tables under "Decision" and
+  "The short GIF" where they differ.
 - it starts with `tos attach` from a plain shell, and ends with Claude Code in a new tab
 - it's recorded in Ghostty instead of xterm, so pictures are in full colour
 - it's an animated WebP instead of a GIF: lossless, because a GIF's 256 colours undid Ghostty's full-colour
@@ -87,7 +94,131 @@ ffmpeg and adds a caption bar. Each recording writes a GIF, `docs/images/finder-
 - **Claude's part varies from run to run.** Its code and reply differ, and so does how long it takes. The WebP in
   the repo is one run.
 
+## The plan in a folder, found and copied in the finder (2026-12-27)
+
+**Decision:** one recording still gives the short GIF at the top of the README and the full tour. Both now tell
+this story, which you asked for:
+
+```
+ tab "2 bakery"                                        finder tab
+ ┌ claude ──────────────────┬ docs pane ───────────┐   ┌ file list ──────┬ preview ───────────────────┐
+ │ ❯ Write a short plan in  │ ▾ online-orders.md   │   │ ▸ plans      (2)│ # Plan: orders online      │
+ │   plans/online-orders.md │ # Plan: orders online│   │   index.html    │ 1. …                       │
+ │ ⏺ Write(plans/…) ──(1)──▶│ 1. …                 │   │   …             │ 3. Build the [checkout] (3)│
+ │ ❯ 3. Build the … ◀──(5)──┼──────────────────────┼───┼─────────────────┤    v j j y            (4)  │
+ └──────────────────────────┴──────────────────────┘   └─────────────────┴────────────────────────────┘
+ (1) Claude writes plans/online-orders.md; the docs pane opens with it, beside Claude
+ (2) in the finder: ↑ selects the new folder, → goes into it, and the plan is previewed, rendered
+ (3) → focuses the preview; / and a word of the plan find it, Enter keeps the match
+ (4) v selects the found line, j adds the next ones, y copies them
+ (5) Ctrl+t Tab goes to Claude's tab; Ctrl+Shift+v pastes the lines into its prompt (not sent)
+```
+
+Then `Ctrl+t` `Tab` goes back to the finder, `←` `←` leaves the folder, and `↓` walks down the files.
+
+| Scene | What happens | Short GIF | Full tour |
+|---|---|---|---|
+| shell | `tos attach`; `tos finder` opens a finder tab, on `index.html` | yes | yes |
+| Claude | `Ctrl+t` `n`; `tos claude`; the prompt; Claude writes `plans/online-orders.md`, sped up; the docs pane opens with it | yes | yes |
+| into the folder | `Ctrl+t` `Tab` to the finder; `↑` selects `plans`, whose preview lists the file; `→` goes in, and the plan shows rendered | yes | yes |
+| find | `→` focuses the preview; `/` and a word; `Enter` keeps the match | yes | yes |
+| select and copy | `v` selects the found line, `j` adds lines, `y` copies | yes | yes |
+| paste | `Ctrl+t` `Tab` to Claude; `Ctrl+Shift+v` pastes into its prompt | yes | yes |
+| out of the folder | `Ctrl+t` `Tab` to the finder; `←` `←` goes up to the bakery folder | yes | yes |
+| `index.html` | HTML shown as formatted text, the way Markdown is | yes | yes |
+| `movie.mp4` | the length, size and a frame | no | yes |
+| `notes.docx` | the Word file as Markdown | no | yes |
+| `overheads.xlsx` | the table; `→` then `]` shows the second sheet | yes | yes |
+| `README.md` | rendered | no | yes |
+| `report.pdf` | the text; `t` shows the page as an image, `]` the next page | yes (the page) | yes |
+| `sales.csv` | the table; `Enter` opens the grid, `v` selects cells, `y` copies them | no | yes |
+| `snapshot.png` | the picture, in full colour | yes | yes |
+
+**What changed from the recording of 2026-12-14, and why:**
+
+- **The plan's file** is `plans/online-orders.md`, not `plan.md`: you asked for the plan in a folder, and for
+  the finder to go into it. Claude makes the folder when it writes the file.
+- **The copy is made in the finder's preview,** not in the docs pane. The docs pane still opens by itself beside
+  Claude, which is its point; the copy-and-paste is shown once, where you asked for it.
+- **A word is found first.** The script picks the word from the screen, because Claude words its plan
+  differently every run: a word of five letters or more in a numbered step that appears nowhere above its
+  line. `/` and that word make that line the current match, and `v` starts there (a small change to `v`, in
+  [the finder only shows files](2026-12-27-finder-view-only.md)). A step whose first line has such a word is
+  preferred (the third step, else the second, fourth, first or fifth), so the copy starts at the step's number.
+  - **Example, from the recording that is in the README:** the third step began `3. Set up ordering and
+    payment. Pick a ready-made ordering`, and "ordering" was nowhere in the title or the first two steps. The
+    script typed `/ordering` (match 1 of 2), then `v` `j` `j` `j` `y`, which copied the four lines of the third
+    step, and Claude's prompt showed them after the paste.
+  - **Example of another step being used, from the take before:** the third step began `3. Add ordering to the
+    shop's web page.`, and every long word of that line was already in the first two steps. The second step
+    began `2. Choose an order form.`, and "choose" was new, so the script typed `/choose` and copied the second
+    step.
+  - **Changed during recording (2026-12-27):** the first version took any line of the third step. In one take
+    it found "button" on that step's second line, and the copy started in the middle of a sentence.
+- **No editing:** the scenes that edited `index.html` in Neovim, ticked a box in `README.md` and changed a cell
+  of `sales.csv` are gone. The CSV grid is shown selecting and copying cells.
+- **The spreadsheet is back in the short GIF,** at your request ("pdf preview, image and html, .xlsx preview").
+  On 2026-12-14 you had asked for it to be left out.
+- **The order of the previews is the file list's:** `index.html`, `overheads.xlsx`, `report.pdf`, the picture.
+  You named them as PDF, image, HTML, spreadsheet; walking down the list keeps the selection moving one way.
+- **"The HTML preview in Markdown mode"** is read as: the HTML file shown the way the finder shows it, as
+  formatted text, and not as source in an editor (which is what the old recording did next).
+
+**Your login name stays out of the animations.** In the first take with Claude Code, Claude listed the folder
+with `ls -laR`, and the owner of each file, which is your login name, stayed on the screen until the plan was
+written. The script now reads the screen while it waits for Claude (it already did, to see when Claude
+stops), and:
+
+```
+ Claude's pane, read every 1.5 s          record.py                           the animations
+ ┌───────────────────────────────┐  (1)  ┌───────────────────────────────┐   ┌─────────────────────────┐
+ │ ⏺ Bash(ls -la)                │──────▶│ shows_private(screen)?        │   │ full tour, short GIF,   │
+ │   drwxrwxr-x 2 <login> <login>│ text  │  yes: the stretch from the    │(2)│ WebP: cut from the      │
+ │ ⏺ Write(plans/online-…)       │       │  last clean look to the next  │──▶│ recording without the   │
+ └───────────────────────────────┘       │  clean one goes to `hidden`   │   │ `hidden` stretches      │
+                                         └───────────────────────────────┘   └─────────────────────────┘
+ (1) `tos dump-screen`, the focused pane's text, compared with your login name and your account's full name
+ (2) `without(cuts, hidden)` when the animations are made
+```
+
+- **If the name is still on the screen when Claude stops,** the scenes after it would show it too, and cutting
+  cannot help. Nothing is cut, and the script ends with a warning that says when the name showed.
+- **The same warning** covers every other time the script reads a screen (waiting for Claude's prompt, the
+  paste).
+- **A look every 1.5 seconds can miss a name that shows for less.** At the 3× of the full tour that would be
+  under half a second of animation.
+- **Asking Claude not to show it was tried and dropped:** a `CLAUDE.md` in the recording's Claude config folder
+  did not reach `claude -p` in three tries ([finding](../findings/2026-12-27-finder-demo-recording.md)), and a
+  request would not be a guarantee anyway.
+- **`reel.py` records the same way but makes its own cuts,** so it does not use `hidden`. `demo.private_at`
+  (the times a screen showed the name) is there for it.
+
+**`--no-claude`** now writes `plans/online-orders.md` itself, with a fixed text, so the whole finder part can be
+tried without Claude Code. It leaves out Claude's tab and the paste.
+
+**`reel.py`** (the marketing video's script) is not changed: it has a tour of its own, and
+`record.CLAUDE_PROMPT` and `record.lines_to_first_step`, which it uses, stay as they are.
+
+**Steps (all done on 2026-12-27):**
+1. Build `tos` in release mode with the finder's editing removed.
+2. `record.py`: the new `claude()` and `tour()` (with `copy_from_the_plan()` between them), the word picked
+   from the screen, `--no-claude` writing the plan, and the login-name cut.
+3. `make_files.py`: only a comment (it said the demo edits `index.html` in Neovim).
+4. Try it with `--no-claude`, then record with Claude Code and your media; look at the frames. Four takes were
+   needed; [the finding](../findings/2026-12-27-finder-demo-recording.md) says what each one showed.
+5. Run `scripts/social-preview/render.py` again, as it uses a frame of the short GIF: now frame 98.
+6. Update the README's and the site's descriptions of both GIFs.
+
+**Result:** `demo-short.gif` runs 35 seconds (0.8 MB, 100 frames) and `finder-demo.gif` 93 seconds (1.3 MB;
+the WebP is 1.4 MB), all 832×618.
+
+**Left for you:** GitHub's own link preview of the repository is uploaded by hand (Settings → General → Social
+preview), from `docs/images/social-preview.png`. The picture in it is the same as before, so it only matters if
+you want the file list in it to show `plans/`.
+
 ## The short GIF: a companion for Claude Code (2026-12-14)
+
+*Replaced on 2026-12-27 by the section above; kept as the record of that recording.*
 
 **Decision:** the short GIF, `docs/images/demo-short.gif`, shows the agent's loop and nothing else: Claude writes
 a file, the docs pane shows it beside Claude, you hand part of it back, and the finder finds it and previews and

@@ -765,31 +765,20 @@ impl Server {
 
     fn resize_pane(&mut self, id: PaneId, rect: Rect) {
         let (frames, body, cell) = (self.frames, self.body(rect), self.cell_px);
-        let editor = match self.panes.get_mut(&id) {
-            Some(Pane::Term(p)) => {
-                p.resize(body.width, body.height, cell);
-                None
-            }
+        match self.panes.get_mut(&id) {
+            Some(Pane::Term(p)) => p.resize(body.width, body.height, cell),
             Some(Pane::Finder(f)) => {
                 f.frames = frames;
                 f.resize_list(rect);
-                None
             }
             Some(Pane::Preview { finder }) => {
                 let fid = *finder;
-                // The editor shows in the preview pane, so it follows this pane's size.
-                self.finder_mut(fid).and_then(|f| {
+                if let Some(f) = self.finder_mut(fid) {
                     f.frames = frames;
                     f.resize_preview(rect, cell);
-                    f.editor.map(|e| (e, f.body_rect()))
-                })
+                }
             }
-            None => None,
-        };
-        if let Some((eid, body)) = editor
-            && let Some(Pane::Term(p)) = self.panes.get_mut(&eid)
-        {
-            p.resize(body.width, body.height, cell);
+            None => {}
         }
     }
 
@@ -797,17 +786,10 @@ impl Server {
         self.tabs.get(self.active).map(|t| t.focus)
     }
 
-    /// The terminal that receives typing: the focused terminal pane, or the editor of a focused finder.
+    /// The terminal that receives typing: the focused pane, if it is a terminal.
     fn typing_target(&self) -> Option<PaneId> {
         let id = self.focused_pane()?;
-        match self.panes.get(&id)? {
-            Pane::Term(_) => Some(id),
-            Pane::Finder(f) => f.editor,
-            Pane::Preview { finder } => match self.panes.get(finder)? {
-                Pane::Finder(f) => f.editor,
-                _ => None,
-            },
-        }
+        matches!(self.panes.get(&id)?, Pane::Term(_)).then_some(id)
     }
 
     fn term(&self, id: PaneId) -> Option<&TermPane> {
@@ -1048,23 +1030,11 @@ impl Server {
         }
     }
 
-    fn editor_owner(&self, id: PaneId) -> Option<PaneId> {
-        self.panes.iter().find_map(|(fid, p)| match p {
-            Pane::Finder(f) if f.editor == Some(id) => Some(*fid),
-            _ => None,
-        })
-    }
-
     fn drop_pane(&mut self, id: PaneId) {
         self.pending_input.remove(&id);
         match self.panes.remove(&id) {
             Some(Pane::Term(p)) => p.shutdown(),
-            Some(Pane::Finder(f)) => {
-                if let Some(Pane::Term(e)) = f.editor.and_then(|e| self.panes.remove(&e)) {
-                    e.shutdown();
-                }
-            }
-            Some(Pane::Preview { .. }) | None => {}
+            Some(Pane::Finder(_) | Pane::Preview { .. }) | None => {}
         }
         self.pane_names.remove(&id);
         self.pane_colors.remove(&id);
@@ -1095,18 +1065,6 @@ impl Server {
         }
         self.dirty = true;
         self.docs_closing(id);
-        if let Some(owner) = self.editor_owner(id) {
-            self.drop_pane(id);
-            let back = self.finder_mut(owner).is_some_and(|f| {
-                f.editor_closed();
-                f.edit_from_list()
-            });
-            if back {
-                self.focus_unzoomed(owner);
-            }
-            self.apply_layout();
-            return;
-        }
         // A scrollback editor gives its place back to the pane it stood in for.
         if let Some((orig, path)) = self.scrollback.remove(&id) {
             let _ = fs::remove_file(&path);
@@ -1163,15 +1121,7 @@ impl Server {
             f.close_popup();
         }
         for (id, gained) in [(old, false), (new, true)] {
-            let target = id.and_then(|id| match self.panes.get(&id)? {
-                Pane::Term(_) => Some(id),
-                Pane::Finder(f) => f.editor,
-                Pane::Preview { finder } => match self.panes.get(finder)? {
-                    Pane::Finder(f) => f.editor,
-                    _ => None,
-                },
-            });
-            if let Some(p) = target.and_then(|t| self.term(t)) {
+            if let Some(p) = id.and_then(|t| self.term(t)) {
                 let mode = *p.term.lock().mode();
                 if let Some(bytes) = input::encode_focus(gained, mode) {
                     p.write(bytes);
@@ -1459,12 +1409,6 @@ impl Server {
     fn finder_action(&mut self, finder_id: PaneId, action: Action) {
         match action {
             Action::None => {}
-            Action::OpenEditor(path) => {
-                self.open_editor(finder_id, path);
-                if let Some(preview) = self.preview_of(finder_id) {
-                    self.focus_unzoomed(preview);
-                }
-            }
             Action::Flash(text) => self.flash(text),
             Action::FocusPreview => {
                 if let Some(preview) = self.preview_of(finder_id) {
@@ -1488,22 +1432,6 @@ impl Server {
         }
     }
 
-    fn open_editor(&mut self, finder_id: PaneId, path: PathBuf) {
-        let (opts, kind) = editor::command(&path);
-        let id = self.alloc_pane();
-        match TermPane::spawn(id, 80, 24, self.cell_px, opts, &self.name, self.tx.clone()) {
-            Ok(p) => {
-                self.panes.insert(id, Pane::Term(p));
-                if let Some(Pane::Finder(f)) = self.panes.get_mut(&finder_id) {
-                    f.editor_opened(id, path, kind.clone());
-                }
-                self.mark_editor(id, kind);
-                self.apply_layout();
-            }
-            Err(e) => self.flash(format!("can't start the editor: {e}")),
-        }
-    }
-
     /// Notes that pane `id` is an editor tos started, so Ctrl+s goes to it. The first time in a session that
     /// Neovim was missing, says how to get it.
     pub(super) fn mark_editor(&mut self, id: PaneId, kind: editor::Editor) {
@@ -1518,13 +1446,10 @@ impl Server {
         }
     }
 
-    /// Ctrl+s goes to the focused pane instead of starting scroll mode: it's an editor tos started, or a finder
-    /// with its editor or grid open.
+    /// Ctrl+s goes to the focused pane instead of starting scroll mode: it's an editor tos started (`tos edit`,
+    /// or the scrollback's editor).
     pub(super) fn focused_is_editor(&self) -> bool {
         let Some(id) = self.focused_pane() else { return false };
-        if let Some((fid, _)) = self.finder_of(id) {
-            return matches!(self.panes.get(&fid), Some(Pane::Finder(f)) if f.is_editing());
-        }
         matches!(self.panes.get(&id), Some(Pane::Term(p)) if p.editor.is_some())
     }
 
@@ -1534,10 +1459,6 @@ impl Server {
                 self.dirty = true;
                 if self.event_summary.is_some() {
                     self.changed_panes.insert(id);
-                    // A finder's editor shows in the finder's preview pane.
-                    if let Some(preview) = self.editor_owner(id).and_then(|owner| self.preview_of(owner)) {
-                        self.changed_panes.insert(preview);
-                    }
                 }
                 if let Some(p) = self.pending_input.get_mut(&id) {
                     p.output_seen = true;
@@ -1626,7 +1547,7 @@ impl Server {
         }
     }
 
-    /// Sends a key to whatever has focus: a terminal, a finder, or a finder's editor.
+    /// Sends a key to whatever has focus: a terminal or a finder.
     fn send_key(&mut self, key: &KeyEvent) {
         let Some(id) = self.focused_pane() else { return };
         if self.tabs.get(self.active).is_some_and(|t| t.sync) && self.term(id).is_some() {
@@ -1639,17 +1560,8 @@ impl Server {
             self.type_into(id, key);
             return;
         };
-        let action = match self.finder_mut(fid) {
-            Some(f) => match f.editor {
-                // While a file is open in the editor, typing goes to it from either of the finder's panes.
-                Some(editor) => {
-                    self.type_into(editor, key);
-                    return;
-                }
-                None => f.handle_key(key, preview),
-            },
-            None => return,
-        };
+        let Some(f) = self.finder_mut(fid) else { return };
+        let action = f.handle_key(key, preview);
         self.finder_action(fid, action);
     }
 
@@ -1718,14 +1630,6 @@ impl Server {
         }
         if let Some((fid, preview)) = self.finder_of(id) {
             let Some(f) = self.finder_mut(fid) else { return };
-            if let Some(editor) = f.editor {
-                // The editor shows in the preview pane; the file list waits while it's open.
-                let body = f.body_rect();
-                if preview && layout::contains(body, x, y) {
-                    self.term_mouse(client, editor, body, &ev);
-                }
-                return;
-            }
             let action = f.handle_mouse(&ev, preview);
             if preview && f.mouse_held() {
                 self.drag = Some(Drag::Finder { finder: fid });
@@ -2149,8 +2053,8 @@ impl Server {
             }
             Pane::Preview { finder } => {
                 let Some(Pane::Finder(f)) = self.panes.get(finder) else { return None };
-                let editor = f.editor.and_then(|e| self.term(e));
-                f.render_preview(buf, rect, focused, accent, editor, slots).filter(|_| show_cursor)
+                f.render_preview(buf, rect, focused, accent, slots);
+                None
             }
         }
     }

@@ -1,8 +1,6 @@
-//! The CSV grid editor (step 5), opened from the finder with Enter on a `.csv` or `.tsv` file. It replaces
-//! the prototype's VisiData. Saving keeps the file's delimiter, line endings and ragged rows.
-//!
-//! Spreadsheets (xlsx, ods and the like) open in it read-only, a sheet at a time: `tos` can't write them back
-//! without losing their formatting (docs/plans/2026-11-07-video-and-office-previews.md).
+//! The grid: a CSV or TSV file, or a sheet of a spreadsheet (xlsx, ods and the like), as a table to move around
+//! in. `Enter` in the file's preview opens it. It never changes the file: until 2026-12-27 it edited CSV, which
+//! went when the finder stopped editing (docs/plans/2026-12-27-finder-view-only.md).
 //!
 //! A range of cells can be selected (`v`, `V`, or a mouse drag) and copied with `y`, as tab-separated text that
 //! spreadsheet apps paste as cells (docs/plans/2026-11-11-grid-copy-and-open-in-app.md).
@@ -22,32 +20,10 @@ use super::super::render::{fill, put_str};
 const MAX_BYTES: u64 = 20 << 20;
 pub const MAX_ROWS: usize = 100_000;
 const MAX_WIDTH: usize = 24;
-const MAX_UNDO: usize = 100;
 /// The most text `y` copies. Terminals limit what OSC 52 carries in different ways; this is an **estimate**.
 const MAX_COPY: usize = 1 << 20;
 
-/// One undoable change.
-enum Change {
-    /// A cell's old text; `None` if the row was shorter and the cell didn't exist.
-    Cell {
-        row: usize,
-        col: usize,
-        old: Option<String>,
-    },
-    InsertRow(usize),
-    DeleteRow(usize, Vec<String>),
-    InsertCol(usize),
-    /// A deleted column's cells, per row (`None` where a short row didn't have it).
-    DeleteCol(usize, Vec<Option<String>>),
-}
-
-/// Ctrl+s (or Alt+s, which on a Mac needs the terminal's Option-as-Alt setting) saves.
-/// Plan: docs/plans/2026-11-13-editor-save-keys.md.
-fn is_save(key: &KeyEvent) -> bool {
-    key.code == KeyCode::Char('s') && key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
-}
-
-/// Ctrl+e (or Alt+q) closes; so does a plain q outside a cell being edited.
+/// Ctrl+e (or Alt+q) closes; so does a plain q.
 fn is_close(key: &KeyEvent) -> bool {
     match key.code {
         KeyCode::Char('e') => key.modifiers.contains(KeyModifiers::CONTROL),
@@ -71,23 +47,14 @@ pub enum Outcome {
     OpenApp(PathBuf),
 }
 
-/// The spreadsheet a read-only grid shows a sheet of.
+/// The spreadsheet a grid shows a sheet of.
 pub struct Book {
     pub names: Vec<String>,
     pub current: usize,
 }
 
-struct Edit {
-    text: String,
-    /// Cursor position, in characters.
-    cursor: usize,
-}
-
 pub struct Grid {
     pub path: PathBuf,
-    delimiter: u8,
-    crlf: bool,
-    trailing_newline: bool,
     /// Row 0 is the header. Rows keep their own lengths.
     rows: Vec<Vec<String>>,
     widths: Vec<usize>,
@@ -96,19 +63,15 @@ pub struct Grid {
     /// First data row shown under the header, and first column shown.
     top: usize,
     left: usize,
-    edit: Option<Edit>,
     /// Where a selected range starts; it runs to the cursor. `whole_rows` selects every cell of those rows.
     anchor: Option<(usize, usize)>,
     whole_rows: bool,
     /// The cell a left button went down on, while it's held: a drag from there selects.
     press: Option<(usize, usize)>,
-    undo: Vec<Change>,
-    pub dirty: bool,
-    confirm_close: bool,
     pub message: Option<String>,
     /// The body size at the last draw, for scrolling.
     view: (u16, u16),
-    /// A spreadsheet, shown read-only; `None` for a CSV file, which can be edited.
+    /// The spreadsheet this is a sheet of; `None` for a CSV file.
     pub book: Option<Book>,
 }
 
@@ -130,10 +93,10 @@ impl Grid {
     pub fn open(path: &Path, delimiter: u8) -> Result<Grid, String> {
         let size = fs::metadata(path).map_err(|e| e.to_string())?.len();
         if size > MAX_BYTES {
-            return Err(format!("too big to edit as a grid ({} MB); E opens it in your editor", size >> 20));
+            return Err(format!("too big to show as a grid ({} MB); o opens it in its default app", size >> 20));
         }
         let bytes = fs::read(path).map_err(|e| e.to_string())?;
-        let text = String::from_utf8(bytes).map_err(|_| "not UTF-8 text; E opens it in your editor".to_owned())?;
+        let text = String::from_utf8(bytes).map_err(|_| "not UTF-8 text; o opens it in its default app".to_owned())?;
         let mut reader = csv::ReaderBuilder::new()
             .delimiter(delimiter)
             .has_headers(false)
@@ -144,7 +107,7 @@ impl Grid {
             let record = record.map_err(|e| format!("can't read it as CSV: {e}"))?;
             rows.push(record.iter().map(str::to_owned).collect::<Vec<_>>());
             if rows.len() > MAX_ROWS {
-                return Err(format!("more than {MAX_ROWS} rows; E opens it in your editor"));
+                return Err(format!("more than {MAX_ROWS} rows; o opens it in its default app"));
             }
         }
         if rows.is_empty() {
@@ -152,22 +115,15 @@ impl Grid {
         }
         let mut grid = Grid {
             path: path.to_path_buf(),
-            delimiter,
-            crlf: text.contains("\r\n"),
-            trailing_newline: text.is_empty() || text.ends_with('\n'),
             rows,
             widths: Vec::new(),
             row: 0,
             col: 0,
             top: 1,
             left: 0,
-            edit: None,
             anchor: None,
             whole_rows: false,
             press: None,
-            undo: Vec::new(),
-            dirty: false,
-            confirm_close: false,
             message: None,
             view: (80, 24),
             book: None,
@@ -176,7 +132,7 @@ impl Grid {
         Ok(grid)
     }
 
-    /// A spreadsheet's sheet, read-only.
+    /// A spreadsheet's sheet.
     pub fn from_sheet(path: &Path, sheet: finder_core::sheet::Sheet) -> Grid {
         let mut rows = sheet.rows;
         if rows.is_empty() {
@@ -185,22 +141,15 @@ impl Grid {
         let message = sheet.truncated.then(|| format!("only the first {MAX_ROWS} rows are shown"));
         let mut grid = Grid {
             path: path.to_path_buf(),
-            delimiter: b',',
-            crlf: false,
-            trailing_newline: true,
             rows,
             widths: Vec::new(),
             row: 0,
             col: 0,
             top: 1,
             left: 0,
-            edit: None,
             anchor: None,
             whole_rows: false,
             press: None,
-            undo: Vec::new(),
-            dirty: false,
-            confirm_close: false,
             message,
             view: (80, 24),
             book: Some(Book { names: sheet.names, current: sheet.current }),
@@ -233,148 +182,7 @@ impl Grid {
         }
     }
 
-    /// The file's text as it would be saved.
-    pub fn to_text(&self) -> Result<Vec<u8>, String> {
-        let terminator = if self.crlf { csv::Terminator::CRLF } else { csv::Terminator::Any(b'\n') };
-        let mut writer = csv::WriterBuilder::new()
-            .delimiter(self.delimiter)
-            .flexible(true)
-            .terminator(terminator)
-            .quote_style(csv::QuoteStyle::Necessary)
-            .from_writer(Vec::new());
-        for r in &self.rows {
-            writer.write_record(r).map_err(|e| e.to_string())?;
-        }
-        let mut data = writer.into_inner().map_err(|e| e.to_string())?;
-        if !self.trailing_newline {
-            let cut = if self.crlf { 2 } else { 1 };
-            data.truncate(data.len().saturating_sub(cut));
-        }
-        Ok(data)
-    }
-
-    /// Writes the file under a temporary name next to it, with its permissions, then renames it.
-    pub fn save(&mut self) -> Result<(), String> {
-        let data = self.to_text()?;
-        let name = self.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let tmp = self.path.with_file_name(format!(".{name}.tos-save"));
-        fs::write(&tmp, &data).map_err(|e| e.to_string())?;
-        if let Ok(meta) = fs::metadata(&self.path) {
-            let _ = fs::set_permissions(&tmp, meta.permissions());
-        }
-        fs::rename(&tmp, &self.path).map_err(|e| {
-            let _ = fs::remove_file(&tmp);
-            e.to_string()
-        })?;
-        self.dirty = false;
-        Ok(())
-    }
-
-    // ----- changes -----
-
-    fn record(&mut self, change: Change) {
-        self.undo.push(change);
-        if self.undo.len() > MAX_UNDO {
-            self.undo.remove(0);
-        }
-        self.dirty = true;
-    }
-
-    fn set_cell(&mut self, row: usize, col: usize, text: String) {
-        let old = self.rows[row].get(col).cloned();
-        if old.as_deref() == Some(text.as_str()) || (old.is_none() && text.is_empty()) {
-            return;
-        }
-        let width = width_of(&text).min(MAX_WIDTH);
-        let r = &mut self.rows[row];
-        if r.len() <= col {
-            r.resize(col + 1, String::new());
-        }
-        r[col] = text;
-        let cols = self.columns();
-        self.widths.resize(cols, 1);
-        self.widths[col] = self.widths[col].max(width);
-        self.record(Change::Cell { row, col, old });
-    }
-
-    fn insert_row(&mut self, at: usize) {
-        self.rows.insert(at, vec![String::new(); self.columns()]);
-        self.record(Change::InsertRow(at));
-    }
-
-    fn delete_row(&mut self, at: usize) {
-        let old = self.rows.remove(at);
-        self.record(Change::DeleteRow(at, old));
-    }
-
-    fn insert_col(&mut self, at: usize) {
-        for r in &mut self.rows {
-            if r.len() >= at {
-                r.insert(at, String::new());
-            }
-        }
-        self.widths.insert(at.min(self.widths.len()), 1);
-        self.record(Change::InsertCol(at));
-    }
-
-    fn delete_col(&mut self, at: usize) {
-        let old = self.rows.iter_mut().map(|r| (at < r.len()).then(|| r.remove(at))).collect();
-        if at < self.widths.len() {
-            self.widths.remove(at);
-        }
-        self.record(Change::DeleteCol(at, old));
-    }
-
-    fn undo(&mut self) {
-        let Some(change) = self.undo.pop() else {
-            self.message = Some("nothing to undo".into());
-            return;
-        };
-        match change {
-            Change::Cell { row, col, old } => {
-                match old {
-                    Some(text) => self.rows[row][col] = text,
-                    None => self.rows[row].truncate(col),
-                }
-                (self.row, self.col) = (row, col);
-            }
-            Change::InsertRow(at) => {
-                self.rows.remove(at);
-                self.row = at.min(self.rows.len() - 1);
-            }
-            Change::DeleteRow(at, old) => {
-                self.rows.insert(at, old);
-                self.row = at;
-            }
-            Change::InsertCol(at) => {
-                for r in &mut self.rows {
-                    if at < r.len() {
-                        r.remove(at);
-                    }
-                }
-                self.col = at.saturating_sub(1);
-            }
-            Change::DeleteCol(at, old) => {
-                for (r, cell) in self.rows.iter_mut().zip(old) {
-                    if let Some(text) = cell {
-                        r.insert(at.min(r.len()), text);
-                    }
-                }
-                self.col = at;
-            }
-        }
-        self.measure();
-        self.dirty = true;
-        self.clamp();
-    }
-
     // ----- moving -----
-
-    fn clamp(&mut self) {
-        self.row = self.row.min(self.rows.len() - 1);
-        self.col = self.col.min(self.columns() - 1);
-        self.scroll_into_view();
-    }
 
     /// Data rows that fit under the header and its rule.
     fn data_rows(&self) -> usize {
@@ -420,42 +228,8 @@ impl Grid {
     pub fn handle_key(&mut self, key: &KeyEvent) -> Outcome {
         self.message = None;
         let alt = key.modifiers.contains(KeyModifiers::ALT);
-        if self.confirm_close {
-            self.confirm_close = false;
-            return match key.code {
-                KeyCode::Char('y' | 'Y') => match self.save() {
-                    Ok(()) => Outcome::Close,
-                    Err(e) => {
-                        self.message = Some(format!("can't save: {e}"));
-                        Outcome::Stay
-                    }
-                },
-                KeyCode::Char('n' | 'N') => Outcome::Close,
-                _ => Outcome::Stay,
-            };
-        }
-        let (save, close) = (is_save(key), is_close(key));
-        if self.edit.is_some() {
-            if !save && !close {
-                self.edit_key(key);
-                return Outcome::Stay;
-            }
-            // Saving or closing keeps the cell being edited first.
-            self.keep_edit();
-        }
-        if save {
-            self.message = Some(if self.book.is_some() {
-                self.read_only_message()
-            } else {
-                match self.save() {
-                    Ok(()) => format!("saved {}", self.path.display()),
-                    Err(e) => format!("can't save: {e}"),
-                }
-            });
-            return Outcome::Stay;
-        }
-        if close {
-            return self.close();
+        if is_close(key) {
+            return Outcome::Close;
         }
         // Ctrl+c copies as y does (and Ctrl+Shift+c, where the terminal passes it on).
         if key.modifiers.contains(KeyModifiers::CONTROL) && matches!(key.code, KeyCode::Char('c' | 'C')) {
@@ -470,13 +244,7 @@ impl Grid {
                     self.anchor = None;
                     return Outcome::Stay;
                 }
-                KeyCode::Char('o') if self.dirty => {
-                    self.message = Some("unsaved changes: Ctrl+s saves them first".into());
-                    return Outcome::Stay;
-                }
                 KeyCode::Char('o') => return Outcome::OpenApp(self.path.clone()),
-                // Changing cells ends a selection.
-                KeyCode::Char('e' | 'a' | 'A' | 'd' | 'D' | 'u') | KeyCode::Enter => self.anchor = None,
                 _ => {}
             }
         }
@@ -489,59 +257,16 @@ impl Grid {
                 KeyCode::Char('[') if book.current > 0 => return Outcome::Sheet(book.current - 1),
                 // Past the first or last sheet nothing happens; the title says which sheet this is.
                 KeyCode::Char('[' | ']') => return Outcome::Stay,
-                KeyCode::Char('e' | 'a' | 'A' | 'd' | 'D' | 'u') | KeyCode::Enter => {}
-                _ => return self.move_key(key, row, col, page, alt),
+                _ => {}
             }
-            self.message = Some(self.read_only_message());
-            return Outcome::Stay;
         }
-        match key.code {
-            _ if alt || key.modifiers.contains(KeyModifiers::CONTROL) => {
-                return self.move_key(key, row, col, page, alt);
-            }
-            KeyCode::Char('e') | KeyCode::Enter => {
-                let text = self.cell(self.row, self.col).to_owned();
-                let cursor = text.chars().count();
-                self.edit = Some(Edit { text, cursor });
-            }
-            KeyCode::Char('a') => {
-                let at = self.row + 1;
-                self.insert_row(at);
-                self.move_to(at as isize, col);
-            }
-            KeyCode::Char('A') => {
-                let at = self.col + 1;
-                self.insert_col(at);
-                // Name the new column right away.
-                self.move_to(0, at as isize);
-                self.edit = Some(Edit { text: String::new(), cursor: 0 });
-            }
-            KeyCode::Char('d') => {
-                if self.row == 0 {
-                    self.message = Some("the header row stays; D deletes a column".into());
-                } else {
-                    self.delete_row(self.row);
-                    self.clamp();
-                }
-            }
-            KeyCode::Char('D') => {
-                if self.columns() == 1 {
-                    self.message = Some("the last column stays".into());
-                } else {
-                    self.delete_col(self.col);
-                    self.clamp();
-                }
-            }
-            KeyCode::Char('u') => self.undo(),
-            _ => return self.move_key(key, row, col, page, alt),
-        }
-        Outcome::Stay
+        self.move_key(key, row, col, page, alt)
     }
 
-    /// Keys that move around or close, which work read-only too.
+    /// Keys that move around or close.
     fn move_key(&mut self, key: &KeyEvent, row: isize, col: isize, page: isize, alt: bool) -> Outcome {
         match key.code {
-            KeyCode::Char('q') if key.modifiers.is_empty() => return self.close(),
+            KeyCode::Char('q') if key.modifiers.is_empty() => return Outcome::Close,
             _ if alt || key.modifiers.contains(KeyModifiers::CONTROL) => {}
             KeyCode::Up | KeyCode::Char('k') => self.move_to(row - 1, col),
             KeyCode::Down | KeyCode::Char('j') => self.move_to(row + 1, col),
@@ -629,61 +354,6 @@ impl Grid {
         Outcome::Copy { text, what }
     }
 
-    /// Closes, or with unsaved changes asks whether to save first.
-    fn close(&mut self) -> Outcome {
-        if !self.dirty {
-            return Outcome::Close;
-        }
-        self.confirm_close = true;
-        Outcome::Stay
-    }
-
-    fn read_only_message(&self) -> String {
-        let ext = self.path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
-        format!("read-only: tos can't save .{ext}; o opens it in its default app")
-    }
-
-    /// Ends editing a cell, keeping what was typed.
-    fn keep_edit(&mut self) {
-        if let Some(edit) = self.edit.take() {
-            self.set_cell(self.row, self.col, edit.text);
-        }
-    }
-
-    fn edit_key(&mut self, key: &KeyEvent) {
-        let Some(edit) = self.edit.as_mut() else { return };
-        let len = edit.text.chars().count();
-        let byte = |text: &str, i: usize| text.char_indices().nth(i).map_or(text.len(), |(b, _)| b);
-        match key.code {
-            KeyCode::Enter | KeyCode::Tab => {
-                self.keep_edit();
-                if key.code == KeyCode::Tab {
-                    self.move_to(self.row as isize, self.col as isize + 1);
-                }
-            }
-            KeyCode::Esc => self.edit = None,
-            KeyCode::Left => edit.cursor = edit.cursor.saturating_sub(1),
-            KeyCode::Right => edit.cursor = (edit.cursor + 1).min(len),
-            KeyCode::Home => edit.cursor = 0,
-            KeyCode::End => edit.cursor = len,
-            KeyCode::Backspace if edit.cursor > 0 => {
-                let at = byte(&edit.text, edit.cursor - 1);
-                edit.text.remove(at);
-                edit.cursor -= 1;
-            }
-            KeyCode::Delete if edit.cursor < len => {
-                let at = byte(&edit.text, edit.cursor);
-                edit.text.remove(at);
-            }
-            KeyCode::Char(c) if !key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
-                let at = byte(&edit.text, edit.cursor);
-                edit.text.insert(at, c);
-                edit.cursor += 1;
-            }
-            _ => {}
-        }
-    }
-
     /// The cell at screen cell (`x`, `y`) of the body: None on the rule under the header, or the row numbers.
     fn cell_at(&self, x: u16, y: u16, body: Rect) -> Option<(usize, usize)> {
         let row = match y.checked_sub(body.y)? {
@@ -714,7 +384,7 @@ impl Grid {
         match ev.kind {
             MouseEventKind::ScrollDown => self.move_to(row + 3, col),
             MouseEventKind::ScrollUp => self.move_to(row - 3, col),
-            MouseEventKind::Down(MouseButton::Left) if self.edit.is_none() => {
+            MouseEventKind::Down(MouseButton::Left) => {
                 self.anchor = None;
                 self.press = None;
                 if let Some((r, c)) = self.cell_at(ev.column, ev.row, body) {
@@ -753,27 +423,22 @@ impl Grid {
     // ----- drawing -----
 
     pub fn hint(&self) -> &'static str {
-        if self.confirm_close {
-            "unsaved changes: y save and close · n close without saving · Esc stay"
-        } else if self.edit.is_some() {
-            "editing a cell · Enter keep · Tab keep and move right · Esc cancel"
-        } else if self.anchor.is_some() {
+        if self.anchor.is_some() {
             "y copy · Esc cancel"
         } else if self.book.is_some() {
             "v select · y copy · o app · [ ] sheet · g/G top/bottom · q close"
         } else {
-            "e edit · v select · y copy · a/A add row/column · d/D delete · u undo · Ctrl+s save · o app · q close"
+            "v select · y copy · o app · g/G top/bottom · q close"
         }
     }
 
     /// The frame title's right-hand side.
     pub fn info(&self) -> String {
-        let mark = if self.dirty { " ● unsaved" } else { "" };
-        let place = format!("row {}/{} · col {}{mark}", self.row, self.rows.len() - 1, self.col + 1);
+        let place = format!("row {}/{} · col {}", self.row, self.rows.len() - 1, self.col + 1);
         match &self.book {
             Some(b) => {
                 let name = b.names.get(b.current).map_or("", String::as_str);
-                format!("sheet {}/{} {name} · {place} · read-only", b.current + 1, b.names.len())
+                format!("sheet {}/{} {name} · {place}", b.current + 1, b.names.len())
             }
             None => place,
         }
@@ -807,25 +472,13 @@ impl Grid {
                 }
                 let w = self.widths[c];
                 let is_cell = row == self.row && c == self.col;
-                let text = match (&self.edit, is_cell) {
-                    (Some(edit), true) => {
-                        // Show the end of long text, with a bar for the cursor.
-                        let mut shown: String = edit.text.chars().take(edit.cursor).collect();
-                        shown.push('▏');
-                        shown.extend(edit.text.chars().skip(edit.cursor));
-                        let skip = shown.chars().count().saturating_sub(w.max(1));
-                        shown.chars().skip(skip).collect()
-                    }
-                    _ => {
-                        let t = self.cell(row, c);
-                        if width_of(t) > w {
-                            let mut s: String = t.chars().take(w.saturating_sub(1)).collect();
-                            s.push('…');
-                            s
-                        } else {
-                            t.to_owned()
-                        }
-                    }
+                let t = self.cell(row, c);
+                let text = if width_of(t) > w {
+                    let mut s: String = t.chars().take(w.saturating_sub(1)).collect();
+                    s.push('…');
+                    s
+                } else {
+                    t.to_owned()
                 };
                 let style = if is_cell {
                     selected.patch(base)
@@ -880,48 +533,26 @@ mod tests {
         }
     }
 
+    /// The keys that edited until 2026-12-27 change nothing, in the grid or in the file.
     #[test]
-    fn edits_save_the_same_shape() {
+    fn nothing_edits_the_file() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("t.csv");
         // CRLF, a quoted field, a ragged row, no newline at the end.
-        fs::write(&path, "name,qty\r\n\"a, b\",3\r\nshort\r\nc,4").unwrap();
+        let text = "name,qty\r\n\"a, b\",3\r\nshort\r\nc,4";
+        fs::write(&path, text).unwrap();
         let mut g = Grid::open(&path, b',').unwrap();
-        // Move to the "3" and change it to 30.
         g.handle_key(&key(KeyCode::Down));
         g.handle_key(&key(KeyCode::Right));
-        g.handle_key(&key(KeyCode::Char('e')));
-        type_keys(&mut g, "0");
+        type_keys(&mut g, "e0");
         g.handle_key(&key(KeyCode::Enter));
-        assert!(g.dirty);
-        g.save().unwrap();
-        assert_eq!(fs::read_to_string(&path).unwrap(), "name,qty\r\n\"a, b\",30\r\nshort\r\nc,4");
-    }
-
-    #[test]
-    fn rows_columns_and_undo() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("t.tsv");
-        fs::write(&path, "a\tb\n1\t2\n").unwrap();
-        let mut g = Grid::open(&path, b'\t').unwrap();
-        g.handle_key(&key(KeyCode::Char('j')));
-        g.handle_key(&key(KeyCode::Char('a')));
-        type_keys(&mut g, "e9");
-        g.handle_key(&key(KeyCode::Enter));
-        assert_eq!(String::from_utf8(g.to_text().unwrap()).unwrap(), "a\tb\n1\t2\n9\t\n");
-        // A new column is named straight away.
-        g.handle_key(&key(KeyCode::Char('A')));
-        type_keys(&mut g, "c");
-        g.handle_key(&key(KeyCode::Enter));
-        assert_eq!(String::from_utf8(g.to_text().unwrap()).unwrap(), "a\tc\tb\n1\t\t2\n9\t\t\n");
-        // Undo the name, the column, the 9 and the row.
-        for _ in 0..4 {
-            g.handle_key(&key(KeyCode::Char('u')));
-        }
-        assert_eq!(String::from_utf8(g.to_text().unwrap()).unwrap(), "a\tb\n1\t2\n");
-        // q with no changes left closes at once... but undo counts as a change, so it asks.
-        assert!(matches!(g.handle_key(&key(KeyCode::Char('q'))), Outcome::Stay));
-        assert!(matches!(g.handle_key(&key(KeyCode::Char('n'))), Outcome::Close));
+        type_keys(&mut g, "aAdDu");
+        assert!(matches!(g.handle_key(&with('s', KeyModifiers::CONTROL)), Outcome::Stay));
+        assert_eq!(g.rows, [vec!["name", "qty"], vec!["a, b", "3"], vec!["short"], vec!["c", "4"]]);
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        assert_eq!(g.hint(), "v select · y copy · o app · g/G top/bottom · q close");
+        // q closes at once: there is never anything unsaved.
+        assert!(matches!(g.handle_key(&key(KeyCode::Char('q'))), Outcome::Close));
     }
 
     fn copied(o: Outcome) -> (String, String) {
@@ -995,14 +626,9 @@ mod tests {
     }
 
     #[test]
-    fn o_opens_the_file_unless_there_are_unsaved_changes() {
+    fn o_opens_the_file() {
         let (_dir, mut g) = csv("a\n1\n");
         assert!(matches!(g.handle_key(&key(KeyCode::Char('o'))), Outcome::OpenApp(p) if p == g.path));
-        g.handle_key(&key(KeyCode::Char('e')));
-        type_keys(&mut g, "2");
-        g.handle_key(&key(KeyCode::Enter));
-        assert!(matches!(g.handle_key(&key(KeyCode::Char('o'))), Outcome::Stay));
-        assert_eq!(g.message.as_deref(), Some("unsaved changes: Ctrl+s saves them first"));
     }
 
     fn with(code: char, modifiers: KeyModifiers) -> KeyEvent {
@@ -1010,50 +636,10 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_s_saves_and_ctrl_e_closes() {
-        let (dir, mut g) = csv("a,b\n1,2\n");
-        let path = dir.path().join("t.csv");
-        // Ctrl+s while a cell is being edited keeps the cell, then saves.
-        g.handle_key(&key(KeyCode::Char('j')));
-        g.handle_key(&key(KeyCode::Char('e')));
-        type_keys(&mut g, "5");
-        assert!(matches!(g.handle_key(&with('s', KeyModifiers::CONTROL)), Outcome::Stay));
-        assert!(g.edit.is_none());
-        assert_eq!(fs::read_to_string(&path).unwrap(), "a,b\n15,2\n");
-        assert!(g.message.as_deref().unwrap().starts_with("saved "));
-        // Saved, so Ctrl+e closes at once.
+    fn ctrl_e_and_alt_q_close() {
+        let (_dir, mut g) = csv("a,b\n1,2\n");
         assert!(matches!(g.handle_key(&with('e', KeyModifiers::CONTROL)), Outcome::Close));
-    }
-
-    #[test]
-    fn ctrl_e_with_unsaved_changes_asks_and_alt_keys_still_work() {
-        let (dir, mut g) = csv("a\n1\n");
-        let path = dir.path().join("t.csv");
-        g.handle_key(&key(KeyCode::Char('j')));
-        g.handle_key(&key(KeyCode::Char('e')));
-        type_keys(&mut g, "2");
-        // Ctrl+e while editing keeps the cell too, and then asks, as there are changes.
-        assert!(matches!(g.handle_key(&with('e', KeyModifiers::CONTROL)), Outcome::Stay));
-        assert!(g.confirm_close);
-        assert!(matches!(g.handle_key(&key(KeyCode::Esc)), Outcome::Stay));
-        // Alt+s saves and Alt+q closes, as before.
-        g.handle_key(&with('s', KeyModifiers::ALT));
-        assert_eq!(fs::read_to_string(&path).unwrap(), "a\n12\n");
         assert!(matches!(g.handle_key(&with('q', KeyModifiers::ALT)), Outcome::Close));
-    }
-
-    #[test]
-    fn a_spreadsheet_says_read_only_on_ctrl_s_and_closes_on_ctrl_e() {
-        let sheet = finder_core::sheet::Sheet {
-            names: vec!["One".into()],
-            current: 0,
-            rows: vec![vec!["x".into()]],
-            truncated: false,
-        };
-        let mut g = Grid::from_sheet(Path::new("/tmp/book.xlsx"), sheet);
-        assert!(matches!(g.handle_key(&with('s', KeyModifiers::CONTROL)), Outcome::Stay));
-        assert!(g.message.as_deref().unwrap().starts_with("read-only: tos can't save .xlsx"));
-        assert!(matches!(g.handle_key(&with('e', KeyModifiers::CONTROL)), Outcome::Close));
     }
 
     #[test]
@@ -1068,9 +654,9 @@ mod tests {
         assert!(matches!(g.handle_key(&key(KeyCode::Char('['))), Outcome::Stay));
         assert_eq!(g.message, None);
         assert!(matches!(g.handle_key(&key(KeyCode::Char(']'))), Outcome::Sheet(1)));
-        // Read-only, but selecting and copying work.
+        // `e` edited a CSV file once; it does nothing. Selecting and copying work.
         g.handle_key(&key(KeyCode::Char('e')));
-        assert!(g.message.as_deref().unwrap().starts_with("read-only: tos can't save .xlsx"));
+        assert_eq!(g.message, None);
         assert_eq!(copied(g.handle_key(&key(KeyCode::Char('y')))).0, "x");
     }
 

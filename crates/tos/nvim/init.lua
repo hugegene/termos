@@ -1,4 +1,5 @@
--- Neovim config for files opened from tos's finder. tos builds it in (crates/tos/src/server/editor.rs),
+-- Neovim config for files opened with `tos edit`, and for the scrollback opened with scroll mode's `e` (and,
+-- until 2026-12-27, from the finder). tos builds it in (crates/tos/src/server/editor.rs),
 -- writes it to its data folder and runs: NVIM_APPNAME=tfinder-nvim nvim -u <that copy> <file>
 -- It began as the zellij prototype's config (now ~/tfinder/nvim/init.lua); the two can change separately.
 -- Goal: notepad-like. Opens ready to type; markdown stays rendered while you edit.

@@ -169,7 +169,8 @@ or `~` for home).
 - `focused`, `visible`
 - `x`, `y`, `cols`, `rows`
 - `cwd`
-- `editor_pane`: a finder's Neovim pane, on both of its panes; Neovim shows in the preview
+
+`editor_pane`, a finder's Neovim pane, went on 2026-12-27, when the finder stopped editing files.
 
 **`list-clients`**: `client_id`, `pane_id`, `running_command`, `active`, `cols`, `rows`, `images`.
 
@@ -267,7 +268,7 @@ documentation. The same goes for shell commands: `tos gemini`'s hook also runs a
     through the list.
   - `Esc` clears the highlighted matches of a word found in the open file (below); without them, it goes back
     from an open file to the list; with a filter kept, a second `Esc` clears it.
-  - `x` drops the highlighted file from the list. (The docs pane doesn't edit files: use the finder, or
+  - `x` drops the highlighted file from the list. (The docs pane doesn't edit files, and nor does the finder: use
     `tos edit FILE`.)
   - `Backspace` goes back to what showed before the last change: the open file, the filter and the scroll. It
     undoes `x`, `Enter`, `Tab`, `f`, `/`, `Esc` and a click on a header, and goes back from the file following

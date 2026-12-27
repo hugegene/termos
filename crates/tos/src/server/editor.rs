@@ -1,5 +1,7 @@
-//! Which editor the finder opens: `$TOS_EDITOR` if set, else Neovim with our notepad-style config, else nano
-//! (with its own keys), else `$VISUAL`/`$EDITOR`/`vi`. It also says which it picked, so hints name the right keys.
+//! Which editor `tos edit` and the scrollback's `e` open, in a terminal pane: `$TOS_EDITOR` if set, else Neovim
+//! with our notepad-style config, else nano (with its own keys), else `$VISUAL`/`$EDITOR`/`vi`. It also says
+//! which it picked, for the tip when Neovim is missing. The finder opened it too, inside its preview pane, until
+//! 2026-12-27 (docs/plans/2026-12-27-finder-view-only.md).
 //! Plan: docs/plans/2026-11-13-editor-save-keys.md (and its "nano before the default editor").
 
 use std::collections::HashMap;
@@ -28,32 +30,6 @@ pub enum Editor {
     Chosen(String),
     /// Neovim isn't installed: nano (or a Mac's pico), `$VISUAL`, `$EDITOR` or vi, by name, with its own keys.
     Fallback(String),
-}
-
-impl Editor {
-    /// How to save and close, for the finder's caption and the editor's frame.
-    pub fn keys(&self) -> String {
-        match self {
-            Editor::Ours => "Ctrl+s save · Ctrl+e close".into(),
-            // tos hands Ctrl+s to the editors it starts, so nano's own Ctrl+s works (findings/2026-11-13-nano-keys.md).
-            Editor::Chosen(name) | Editor::Fallback(name) if name == "nano" => {
-                "nano · Ctrl+s save · Ctrl+x close".into()
-            }
-            // pico's own save, Ctrl+o, is tos's session key; Ctrl+x asks whether to save.
-            Editor::Chosen(name) | Editor::Fallback(name) if name == "pico" => {
-                "pico · Ctrl+x close, then y saves".into()
-            }
-            Editor::Chosen(name) | Editor::Fallback(name) if is_vi(name) => {
-                format!("{name} · Esc :wq saves and closes")
-            }
-            Editor::Chosen(name) | Editor::Fallback(name) => format!("{name} · its own keys save and close"),
-        }
-    }
-}
-
-/// vi and the editors that take its `:wq`.
-fn is_vi(name: &str) -> bool {
-    matches!(name, "vi" | "vim" | "nvim" | "vim.basic" | "vim.tiny" | "nvi")
 }
 
 /// The tip shown once when Neovim is missing and `fallback` opened instead.
@@ -130,12 +106,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hints_name_the_editors_keys() {
-        assert_eq!(Editor::Ours.keys(), "Ctrl+s save · Ctrl+e close");
-        assert_eq!(Editor::Fallback("vi".into()).keys(), "vi · Esc :wq saves and closes");
-        assert_eq!(Editor::Chosen("micro".into()).keys(), "micro · its own keys save and close");
-        assert_eq!(Editor::Fallback("nano".into()).keys(), "nano · Ctrl+s save · Ctrl+x close");
-        assert_eq!(Editor::Fallback("pico".into()).keys(), "pico · Ctrl+x close, then y saves");
+    fn the_tip_names_the_editor_that_opened() {
         assert!(missing_neovim("vi").starts_with("editing in vi: Neovim isn't installed ("));
     }
 

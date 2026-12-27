@@ -9,13 +9,19 @@ By default it writes docs/images/finder-demo.webp (lossless) and docs/images/fin
 pictures band a little), from one recording. --video and --image show your own video and picture instead of the
 made-up ones (see make_files.py); the README's demo uses a video and a frame from ~/ghibli-video.
 
-The tour: `tos attach` from a plain shell and a finder tab; a new tab where `tos claude` writes a plan, which
-opens in the docs pane beside it; a few lines copied from the pane and pasted into Claude's prompt; back in the
-finder, `/` finds the plan; then a walk through every kind of file. `--no-claude` leaves Claude out.
+The tour: `tos attach` from a plain shell and a finder tab; a new tab where `tos claude` writes a plan into a
+folder, plans/, and it opens in the docs pane beside it; back in the finder, into the folder, where the plan is
+previewed; `/` finds a word in it, `v` `j` `y` copy a few lines from there, and they are pasted into Claude's
+prompt; then out of the folder, and a walk through every kind of file. Nothing is edited: the finder only shows
+files. `--no-claude` leaves Claude out, and writes the plan itself.
 
-The short animation (--short-out, about 30 s) shows tos as a companion for Claude Code: the finder, Claude and
-the docs pane, then the HTML edited in Neovim, a PDF page and the picture. It leaves out the video, the
-spreadsheet, the CSV grid and the Word file, which only the full tour shows.
+Claude can put your login name on the screen while it works, by listing files with their owner, say. The script
+reads the screen as it goes: such stretches of Claude's work are left out of the animations, and it warns if
+the name showed anywhere else.
+
+The short animation (--short-out, about 40 s) shows tos as a companion for Claude Code: all of the above up to
+the paste, then the web page as formatted text, the spreadsheet, a PDF page and the picture. It leaves out the
+video, the Word file, README.md and the CSV grid, which only the full tour shows.
 
 Needs Xvfb, Ghostty (or xterm with sixel, as Ubuntu's is), xdotool, ffmpeg, LibreOffice and Python with Pillow,
 openpyxl and matplotlib; for the Claude part, Claude Code signed in. Nothing touches your own sessions or files:
@@ -35,6 +41,8 @@ its own D-Bus; all of it is ended and removed afterwards. Plan: docs/plans/2026-
 import argparse
 import json
 import os
+import pwd
+import re
 import shutil
 import signal
 import subprocess
@@ -50,7 +58,21 @@ REPO = HERE.parent.parent
 COLS, ROWS = 104, 34  # 8×17-pixel cells: 832×578, about the width GitHub shows a README image at
 FPS = 15
 CAPTION_H = 40
+# What reel.py asks Claude for (it has a tour of its own, and waits for plan.md).
 CLAUDE_PROMPT = "Write a short plan in plan.md for taking the bakery's orders online: a title and 5 numbered steps"
+# What this script asks for: the plan in a folder, which the finder then walks into.
+PLAN = "plans/online-orders.md"
+PLAN_PROMPT = f"Write a short plan in {PLAN} for taking the bakery's orders online: a title and 5 numbered steps"
+# The plan --no-claude writes, to try the finder's part without Claude Code.
+PLAN_STAND_IN = """\
+# Plan: Taking the Bakery's Orders Online
+
+1. **Decide what can be ordered.** List the breads and cakes, their prices, and how much notice each one needs.
+2. **Choose where orders are taken.** Compare a hosted shop with an add-on for the till, by monthly cost and fees.
+3. **Build the menu and the checkout.** Add photos, pickup times and card payments, and try it on a phone.
+4. **Set up the bakery's side.** Decide who sees new orders, who confirms them, and how they are labelled.
+5. **Test, then launch.** Take trial orders from friends, fix what breaks, and tell customers in the shop.
+"""
 CLAUDE_SHOWN = 6.0  # seconds that Claude's work takes in the full animation, at most (it's sped up to fit)
 CLAUDE_SHOWN_SHORT = 2.0  # and in the short one
 
@@ -66,6 +88,21 @@ CLAUDE_PRIVATE = {"oauthAccount", "userID", "machineID", "projects", "githubRepo
                   "replBridgePlaceholders"}
 
 
+def private_words():
+    """What a public recording must not show of you: your login name, and the full name your account has.
+    Claude can put them on the screen, for example by listing files with their owner (`ls -l`)."""
+    me = pwd.getpwuid(os.getuid())
+    return sorted(w for w in {me.pw_name, me.pw_gecos.split(",")[0].strip()} if len(w) >= 3)
+
+
+PRIVATE = private_words()
+
+
+def shows_private(screen):
+    """Whether `screen` has one of PRIVATE as a word of its own."""
+    return any(re.search(rf"(?<![A-Za-z0-9]){re.escape(w)}(?![A-Za-z0-9])", screen) for w in PRIVATE)
+
+
 class Demo:
     def __init__(self, env, t0, tos):
         self.env = env
@@ -77,6 +114,8 @@ class Demo:
         self.short = []  # (start, end, factor): the stretches the short animation is cut from, in order
         self.factors = {"full": 1, "short": 1}  # how much Claude's work is sped up in each, for its caption
         self.marks = {}  # name: time, for reel.py, which cuts its scenes between them
+        self.private_at = []  # times a screen read here showed your login name or full name (PRIVATE)
+        self.hidden = []  # (start, end): stretches of Claude's work that this script's animations leave out for it
         self.rec = None  # the ffmpeg that records the display, until stop()
         self.length = None  # seconds recorded, once stopped
 
@@ -134,7 +173,10 @@ class Demo:
 
     def screen(self):
         """The focused pane's text."""
-        return subprocess.run([str(self.tos), "dump-screen"], env=self.env, capture_output=True, text=True).stdout
+        text = subprocess.run([str(self.tos), "dump-screen"], env=self.env, capture_output=True, text=True).stdout
+        if shows_private(text):
+            self.private_at.append(self.now())
+        return text
 
     def wait_screen(self, cond, what, timeout):
         end = time.monotonic() + timeout
@@ -147,21 +189,36 @@ class Demo:
     def wait_for_claude(self, made, timeout=300):
         """Waits until Claude has written `made` and stopped: no "esc to interrupt", and the screen still for 1.5 s
         (the spinner and its timer change it every second while it works). Shown sped up, and the caption from
-        just before says by how much."""
+        just before says by how much.
+
+        While Claude works it can show your login name (see private_words). The stretches when it did go to
+        `hidden`, from the last look that was clean to the next one that is, unless the name is still there when
+        Claude stops: the scenes after it would show it too, so nothing is cut, and main() warns."""
         start = self.now()
         end = time.monotonic() + timeout
         last = None
+        clean_at, dirty_from, hidden = start, None, []
         while True:
             if time.monotonic() > end:
                 raise RuntimeError(f"Claude hadn't finished after {timeout} s")
             time.sleep(1.5)
+            before = self.now()
             screen = self.screen()
+            if shows_private(screen):
+                dirty_from = clean_at if dirty_from is None else dirty_from
+            else:
+                if dirty_from is not None:
+                    hidden.append((dirty_from - 0.2, self.now() + 0.2))
+                dirty_from, clean_at = None, before
             if made.exists() and "esc to interrupt" not in screen and screen == last:
                 break
             last = screen
+        took = self.now() - start
+        if dirty_from is None:
+            self.hidden += hidden
+            took -= sum(b - a for a, b in hidden)
         if "Esc to cancel" in screen:  # a question Claude asks afterwards
             self.key("Escape", wait=0.5)
-        took = self.now() - start
         self.factors = {"full": max(2, round(took / CLAUDE_SHOWN)), "short": max(4, round(took / CLAUDE_SHOWN_SHORT))}
         self.fast.append((start, self.now(), self.factors["full"]))
         self.short.append((start, self.now(), self.factors["short"]))
@@ -179,28 +236,20 @@ def start(d):
     time.sleep(1.6)
 
 
-def tour(d, plan):
-    """A walk through every file, from the top. The folder lists index.html, the video (mandelbrot.mp4 or
-    movie.mp4), notes.docx, overheads.xlsx, plan.md (when Claude wrote it), README.md, report.pdf, sales.csv and
-    the picture (sunset.png or snapshot.png), in that order.
+def tour(d):
+    """A walk down the files, from the plans folder at the top of the list, which is selected. The folder lists
+    plans/, index.html, the video (mandelbrot.mp4 or movie.mp4), notes.docx, overheads.xlsx, README.md,
+    report.pdf, sales.csv and the picture (sunset.png or snapshot.png), in that order.
 
-    The short animation is about Claude Code's companion, so it takes only the HTML edited in Neovim, the PDF page
-    and the picture from here: no video, spreadsheet, CSV grid or Word file. Each mark starts after the `↓` that
-    reaches its file, so no frame of the file before it shows."""
-    d.highlight(1.8)
-    d.caption("`↓` `↑` move through the files · HTML shows as formatted text", pause=1.8)
+    The short animation takes the web page, the spreadsheet, the PDF page and the picture from here: no video,
+    Word file, README.md or CSV grid. Each mark starts after the `↓` that reaches its file, so no frame of the
+    file before it shows."""
+    d.key("Down", wait=0.2)
+    d.highlight(2.2)
+    # Longer than the mark: the recording runs a few frames behind these times, so a key pressed as a mark ends
+    # would show in the short animation.
+    d.caption("`↓` moves through the files · HTML shows as formatted text, the way Markdown does", pause=2.7)
     d.snap()
-    with d.highlighting(3):
-        d.caption("`→` `Enter` edits it in Neovim, inside the preview")
-        d.key("Right", "Return", wait=1.4)
-        d.key(*["Down"] * 10, gap=0.08, wait=0.3)
-        d.key("End", "Return", wait=0.2)
-        d.type("<li>Rye loaf</li>", wait=0.7)
-        d.caption("`Ctrl+s` saves · `Ctrl+e` closes · the preview shows the change")
-        d.key("ctrl+s", wait=0.7)
-    d.highlight(1.6)
-    d.key("ctrl+e", wait=2.2)
-    d.key("Left", wait=0.2)
 
     d.key("Down", wait=0.2)
     d.caption("Videos show their length, size and a frame", pause=1.2)
@@ -211,29 +260,20 @@ def tour(d, plan):
     d.caption("Word documents show as Markdown", pause=2.2)
 
     d.key("Down", wait=0.2)
-    d.caption("Spreadsheets show as a table", pause=1.4)
+    d.highlight(2.0)
+    d.caption("Spreadsheets show as a table", pause=2.0)
     d.snap()
     d.caption("`→` focuses the preview · `]` shows the next sheet")
     d.key("Right", wait=0.4)
     d.key("bracketright", wait=1.8)
     d.key("bracketleft", "Left", wait=0.5)
 
-    if plan:  # shown already, from the docs pane's part
-        d.key("Down", wait=0.3)
     d.key("Down", wait=0.2)
-    d.caption("Markdown is rendered", pause=1.8)
-    d.caption("`→` `Enter` edits it: tick a box")
-    d.key("Right", "Return", wait=1.3)
-    d.key(*["Down"] * 16, gap=0.06, wait=0.3)
-    d.key("Home", "Right", "Right", "Right", "Delete", wait=0.2)
-    d.type("x", wait=0.7)
-    d.key("ctrl+s", wait=0.5)
-    d.key("ctrl+e", wait=2.0)
-    d.key("Left", wait=0.2)
+    d.caption("Markdown is rendered", pause=2.0)
 
     d.key("Down", wait=0.2)
     d.caption("PDFs show their text", pause=1.8)
-    d.caption("`t` shows the pages as images · `]` next page")
+    d.caption("`→` `t` shows the pages as images · `]` next page")
     d.key("Right", wait=0.3)
     d.highlight(2.2)
     d.key("t", wait=1.5)
@@ -245,17 +285,13 @@ def tour(d, plan):
 
     d.key("Down", wait=0.2)
     d.caption("CSV shows as a table", pause=1.8)
-    d.caption("`→` `Enter` opens the grid editor · `e` edits a cell")
+    d.caption("`→` `Enter` opens it as a grid · `v` selects cells · `y` copies them")
     d.key("Right", "Return", wait=1.0)
-    d.key(*["Down"] * 12, gap=0.08, wait=0.2)
-    d.key("Right", wait=0.5)
-    d.key("e", wait=0.5)
-    d.key("BackSpace", "BackSpace", "BackSpace", gap=0.15, wait=0.2)
-    d.type("530", wait=0.3)
-    d.key("Return", wait=0.7)
-    d.caption("`Ctrl+s` saves · `Ctrl+e` closes the grid")
-    d.key("ctrl+s", wait=1.0)
-    d.key("ctrl+e", wait=1.8)
+    d.key("Down", "Down", gap=0.15, wait=0.2)
+    d.key("v", wait=0.4)
+    d.key("Down", "Down", "Right", gap=0.2, wait=0.6)
+    d.key("y", wait=1.6)
+    d.key("q", wait=0.8)
     d.key("Left", wait=0.2)
 
     d.key("Down", wait=0.2)
@@ -265,11 +301,53 @@ def tour(d, plan):
     time.sleep(1.9)
 
 
+def body_rows(screen):
+    """The lines of a preview pane's text under its first line, which is the header or the top of the frame (both
+    name the file), without the frame's sides and bottom."""
+    rows = [row.strip() for row in screen.splitlines()[1:]]
+    return [row.strip("│").strip() for row in rows if not row.startswith("└")]
+
+
+def word_to_find(screen):
+    """A word to find in the plan the finder's preview shows, and how many `j`s then select the rest of its step:
+    (word, lines). Claude words its plan differently every run, so the word comes from the screen: a word of
+    five letters or more in a numbered step that appears nowhere above its line, so that `/` and the word find
+    it there first, and `v` starts on that line. A step whose first line has such a word is preferred (the
+    third, else the second, fourth, first or fifth): the copy then starts at the step's number. With no such
+    word, ("plan", 2)."""
+    rows = body_rows(screen)
+    starts = {}  # a step's number: the row it starts on
+    for i, row in enumerate(rows):
+        number = row.split(".")[0].split(")")[0]
+        if number.isdigit() and row[len(number):len(number) + 1] in (".", ")"):
+            starts.setdefault(int(number), i)
+    steps = []  # (first row, last row), in the order they are tried
+    for step in (3, 2, 4, 1, 5):
+        if step in starts:
+            end = starts[step]
+            # The step's wrapped lines, up to a blank line or the next step.
+            while end + 1 < len(rows) and rows[end + 1] and end + 1 not in starts.values():
+                end += 1
+            steps.append((starts[step], end))
+
+    def new_word(i):
+        above = " ".join(rows[:i]).lower()
+        for word in "".join(c if c.isalpha() else " " for c in rows[i]).split():
+            if len(word) >= 5 and word.isascii() and word.lower() not in above:
+                return word.lower()
+
+    later = [(i, end) for first, end in steps for i in range(first + 1, end + 1)]
+    for i, end in steps + later:
+        if word := new_word(i):
+            return word, min(end - i, 3)
+    return "plan", 2
+
+
 def lines_to_first_step(screen):
-    """How many `j`s take a selection from the plan's first line to the end of its first numbered step, in the
-    docs pane's text: the title line (which names the file while following, as in
-    `/plan.md · 1 of 2 · following · Esc lists`), plan.md's header line, then the file, rendered. 2 if there's no
-    numbered step on screen."""
+    """For reel.py, whose tour copies from the docs pane. How many `j`s take a selection from the plan's first
+    line to the end of its first numbered step, in the docs pane's text: the title line (which names the file
+    while following, as in `/plan.md · 1 of 2 · following · Esc lists`), plan.md's header line, then the file,
+    rendered. 2 if there's no numbered step on screen."""
     rows = screen.splitlines()
     top = next((i + 1 for i, r in enumerate(rows) if "plan.md" in r and "following" not in r
                 and not r.lstrip().startswith("/")), None)
@@ -287,10 +365,9 @@ def lines_to_first_step(screen):
 
 
 def claude(d, folder):
-    """A new tab, `tos claude` writing plan.md there, which opens in the docs pane on the tab's right; its first
-    lines copied from the pane and pasted into Claude's prompt; then back to the finder, where `/` finds plan.md and
-    Esc clears the filter, leaving the first file selected for the tour. A caption's {factor} is filled in for each
-    animation, as each speeds Claude up differently."""
+    """A new tab, `tos claude` writing the plan into plans/ there, which opens in the docs pane on the tab's
+    right; then back to the finder's tab. A caption's {factor} is filled in for each animation, as each speeds
+    Claude up differently."""
     with d.highlighting(3):
         d.caption("`Ctrl+t` `n` opens a new tab")
         d.key("ctrl+t", gap=0.3, wait=0)
@@ -301,54 +378,85 @@ def claude(d, folder):
         d.wait_screen(lambda s: "❯" in s, "Claude's prompt", timeout=30)
         time.sleep(1.2)
     with d.highlighting(4):
-        d.caption("Ask it for a plan", pause=0.3)
-        d.type(CLAUDE_PROMPT, wait=0.8)
+        d.caption("Ask it for a plan, in a folder of plans", pause=0.3)
+        d.type(PLAN_PROMPT, wait=0.8)
         d.key("Return", wait=0)
-    d.caption("Claude writes plan.md, and it opens in the docs pane on the right (sped up {factor}×)", pause=0)
-    d.wait_for_claude(folder / "plan.md")
+    d.caption("Claude writes the plan, and it opens in the docs pane on the right (sped up {factor}×)", pause=0)
+    d.wait_for_claude(folder / PLAN)
     d.highlight(2.6)
     d.caption("Done: the plan shows beside Claude, rendered", pause=0.5)
     d.snap()
-    time.sleep(3.5)
-
-    # The short animation takes the docs pane's copy and paste, and the way back to the finder, sped up 1.5× to
-    # 2×: they're the companion's point, but on 2026-11-21 they took 10 s of it.
-    with d.highlighting(2):
-        d.caption("`Ctrl+p` `→` `Esc` moves to the docs pane")
-        d.key("ctrl+p", gap=0.3, wait=0)
-        d.key("Right", "Escape", wait=0.8)
-    steps = lines_to_first_step(d.screen())
-    with d.highlighting(1.5):
-        d.caption("`V` selects lines · `j` adds more · `y` copies them", pause=0.4)
-        d.key("V", wait=0.4)
-        d.key(*["j"] * steps, gap=0.18, wait=0.5)
-        d.key("y", wait=1.4)
-    d.snap()
-    with d.highlighting(2):
-        d.caption("`Ctrl+p` `←` `Esc` goes back to Claude")
-        d.key("ctrl+p", gap=0.3, wait=0)
-        d.key("Left", "Escape", wait=0.6)
-    with d.highlighting(1.5):
-        # Claude folds a paste of several lines into "[Pasted text #1 +5 lines]"; the same paste again unfolds it.
-        d.caption("`Ctrl+Shift+v` pastes them into Claude's prompt · again shows them", pause=0.3)
-        d.key("ctrl+shift+v", wait=1.6)
-        d.key("ctrl+shift+v", wait=2.4)
-    d.snap()
+    time.sleep(3.0)
 
     with d.highlighting(2):
         d.caption("`Ctrl+t` `Tab` goes back to the finder")
         d.key("ctrl+t", gap=0.3, wait=0)
         d.key("Tab", wait=0.2)
-        d.key("Escape", wait=1.4)
-    with d.highlighting(2):
-        d.caption("`/` filters: type part of a name", pause=0.3)
-        d.type("/plan", wait=0.6)
-        d.key("Return", wait=0.3)
-    d.highlight(2.8)
-    d.caption("There's Claude's plan.md, rendered · `Esc` clears the filter", pause=1.0)
+        d.key("Escape", wait=1.2)
+
+
+def plan_without_claude(d, folder):
+    """--no-claude: the plan appears as if Claude had written it, so the finder's part can be tried."""
+    (folder / PLAN).parent.mkdir(exist_ok=True)
+    (folder / PLAN).write_text(PLAN_STAND_IN)
+    d.caption("(--no-claude: the script writes the plan into plans/)", pause=1.5)
+
+
+def copy_from_the_plan(d, paste):
+    """In the finder, which is on the first file with the new folder above it: into the folder, where the plan
+    is previewed; `/` finds a word in it; `v` `j` `y` copy a few lines from there. With `paste`, they go into
+    Claude's prompt, in the tab before this one. Then out of the folder again, which is left selected."""
+    name = Path(PLAN).name
+    with d.highlighting(1.5):
+        d.caption("Claude's new folder is at the top of the list: `↑` selects it", pause=0.5)
+        d.key("Up", wait=1.3)
+        d.caption("`→` goes into the folder: there's the plan, rendered", pause=0.4)
+        d.key("Right", wait=0.4)
+        d.wait_screen(lambda s: name in s, f"{name} in the finder's list", timeout=10)
+        time.sleep(1.6)
     d.snap()
-    time.sleep(2.6)
-    d.key("Escape", wait=0.8)
+
+    with d.highlighting(1.5):
+        d.caption("`→` moves to the preview · `/` finds a word in it · `Enter` keeps the matches", pause=0.4)
+        d.key("Right", wait=0.7)
+        word, more = word_to_find(d.screen())
+        d.type("/" + word, wait=0.9)
+        d.key("Return", wait=0.9)
+    with d.highlighting(1.5):
+        d.caption("`v` selects the found line · `j` adds more · `y` copies them", pause=0.4)
+        d.key("v", wait=0.5)
+        d.key(*["j"] * more, gap=0.22, wait=0.6)
+        d.key("y", wait=1.5)
+    d.snap()
+
+    if paste:
+        with d.highlighting(2):
+            d.caption("`Ctrl+t` `Tab` goes to Claude's tab")
+            d.key("ctrl+t", gap=0.3, wait=0)
+            d.key("Tab", wait=0.2)
+            d.key("Escape", wait=0.9)
+        with d.highlighting(1.5):
+            d.caption("`Ctrl+Shift+v` pastes the lines into Claude's prompt", pause=0.3)
+            at = len(d.captions) - 1
+            d.key("ctrl+shift+v", wait=1.6)
+            # Claude folds a paste of several lines into "[Pasted text #1 +5 lines]"; the same paste again
+            # unfolds it.
+            if "[Pasted text" in d.screen():
+                d.captions[at] = (d.captions[at][0], d.captions[at][1] + " · again shows them")
+                d.key("ctrl+shift+v", wait=2.2)
+            else:
+                time.sleep(1.4)
+        d.snap()
+        with d.highlighting(2):
+            d.caption("`Ctrl+t` `Tab` goes back to the finder")
+            d.key("ctrl+t", gap=0.3, wait=0)
+            d.key("Tab", wait=0.2)
+            d.key("Escape", wait=0.9)
+
+    with d.highlighting(1.5):
+        d.caption("`←` `←` leaves the preview, then the folder", pause=0.4)
+        d.key("Left", wait=0.7)
+        d.key("Left", wait=1.3)
 
 
 def free_display():
@@ -510,6 +618,20 @@ def full_cuts(fast, length):
     return cuts + [(t, length + 1, 1)]
 
 
+def without(cuts, hidden):
+    """`cuts` without the stretches in `hidden` ((start, end), in order)."""
+    out = []
+    for a, b, factor in cuts:
+        for h0, h1 in hidden:
+            if h0 < b and h1 > a:
+                if h0 - a > 0.05:
+                    out.append((a, h0, factor))
+                a = max(a, h1)
+        if b - a > 0.05:
+            out.append((a, b, factor))
+    return out
+
+
 def make_animation(raw, captions, cuts, snaps, length, size, out, work, factor=1):
     """Writes `out`, a WebP or a GIF by its extension, from the stretches in `cuts` ((start, end, factor), in
     order). WebP is lossless, so the pictures keep every colour; a GIF has 256, shared with the text
@@ -657,7 +779,8 @@ def main():
                          "more (default, when --out isn't given either: docs/images/demo-short.gif)")
     ap.add_argument("--video", help="a video to show instead of the made-up one")
     ap.add_argument("--image", help="a picture, or a video's frame from 10%% in, to show instead of the made-up one")
-    ap.add_argument("--no-claude", action="store_true", help="stop after the finder, without Claude Code")
+    ap.add_argument("--no-claude", action="store_true",
+                    help="leave Claude Code out: the script writes the plan itself, and nothing is pasted")
     ap.add_argument("--terminal", choices=["ghostty", "xterm"], default="ghostty",
                     help="ghostty (kitty images, full colour; the default) or xterm (sixel images)")
     ap.add_argument("--keep", action="store_true", help="keep the work folder (raw video, captions)")
@@ -685,14 +808,17 @@ def main():
 
     with recording(tos, terminal=args.terminal, use_claude=not args.no_claude, extra=extra, keep=args.keep) as demo:
         start(demo)
-        if not args.no_claude:
+        if args.no_claude:
+            plan_without_claude(demo, demo.folder)
+        else:
             claude(demo, demo.folder)
-        tour(demo, plan=not args.no_claude)
+        copy_from_the_plan(demo, paste=not args.no_claude)
+        tour(demo)
         demo.stop()
         length, size = demo.length, demo.size
 
-        jobs = [(out, full_cuts(demo.fast, length), demo.factors["full"]) for out in outs]
-        jobs += [(out, demo.short, demo.factors["short"]) for out in short_outs]
+        jobs = [(out, without(full_cuts(demo.fast, length), demo.hidden), demo.factors["full"]) for out in outs]
+        jobs += [(out, without(demo.short, demo.hidden), demo.factors["short"]) for out in short_outs]
         for out, cuts, factor in jobs:
             out.parent.mkdir(parents=True, exist_ok=True)
             make_animation(demo.raw, demo.captions, cuts, demo.snaps, length, size, out, demo.work, factor)
@@ -701,6 +827,13 @@ def main():
                   f"{size[0]}x{size[1] + CAPTION_H}")
         for a, b, f in demo.fast:
             print(f"  sped up {f}x: {a:.1f}-{b:.1f} s")
+        for a, b in demo.hidden:
+            print(f"  left out, as the screen showed your login name while Claude worked: {a:.1f}-{b:.1f} s")
+        shown = [t for t in demo.private_at if not any(a <= t <= b for a, b in demo.hidden)]
+        if shown:
+            print(f"WARNING: your login name or full name was on the screen {len(shown)} times, from {shown[0]:.1f} "
+                  f"to {shown[-1]:.1f} s of the recording, in scenes that are not cut out. Look at the animations "
+                  "before you publish them, or record again.", file=sys.stderr)
 
 
 if __name__ == "__main__":

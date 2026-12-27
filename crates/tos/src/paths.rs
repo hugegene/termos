@@ -140,7 +140,7 @@ fn migrate(new_dirs: &[PathBuf], old_sockets: &Path) -> Vec<String> {
         .collect()
 }
 
-/// Folder for files we install for helper programs (the finder's Neovim config).
+/// Folder for files we install for helper programs (the Neovim config for `tos edit`, `tos chief`'s script).
 pub fn data_dir() -> PathBuf {
     match env::var_os("XDG_DATA_HOME") {
         Some(d) if !d.is_empty() => PathBuf::from(d).join("termos"),

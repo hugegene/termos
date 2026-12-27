@@ -91,21 +91,14 @@ impl Server {
             CliAction::ListClients => serde_json::to_string(&self.client_list())?,
             CliAction::DumpScreen { pane, full, ansi } => {
                 let id = self.pane_or_focused(pane)?;
-                // A finder's editor shows in its preview pane.
-                let term = match self.panes.get(&id).context("no such pane")? {
-                    Pane::Term(p) => Some(p),
-                    Pane::Finder(_) => None,
-                    Pane::Preview { finder } => self.finder_editor(*finder).and_then(|e| self.term(e)),
-                };
-                match (term, &self.panes[&id]) {
-                    (Some(p), _) if ansi => p.ansi_text(full),
-                    (Some(p), Pane::Term(_)) => p.text(full),
-                    (_, Pane::Finder(f)) => f.list_text(),
-                    (term, Pane::Preview { finder }) => match self.panes.get(finder) {
-                        Some(Pane::Finder(f)) => f.preview_text(term),
+                match self.panes.get(&id).context("no such pane")? {
+                    Pane::Term(p) if ansi => p.ansi_text(full),
+                    Pane::Term(p) => p.text(full),
+                    Pane::Finder(f) => f.list_text(),
+                    Pane::Preview { finder } => match self.panes.get(finder) {
+                        Some(Pane::Finder(f)) => f.preview_text(),
                         _ => String::new(),
                     },
-                    (None, Pane::Term(_)) => unreachable!(),
                 }
             }
             CliAction::DumpLayout => serde_json::to_string_pretty(&self.snapshot())?,
@@ -449,23 +442,12 @@ impl Server {
         }
     }
 
-    /// The terminal behind a pane: the pane itself, or a finder's editor.
+    /// The terminal a pane is: the pane itself, unless it is one of a finder's two panes.
     fn term_target(&self, pane: Option<PaneId>) -> anyhow::Result<PaneId> {
         let id = self.pane_or_focused(pane)?;
         match &self.panes[&id] {
             Pane::Term(_) => Ok(id),
-            Pane::Finder(_) | Pane::Preview { .. } => {
-                let (fid, _) = self.finder_of(id).context("no such pane")?;
-                self.finder_editor(fid).with_context(|| format!("pane {id} is a finder, not a terminal"))
-            }
-        }
-    }
-
-    /// The editor open in the finder in pane `finder`, if any.
-    pub(super) fn finder_editor(&self, finder: PaneId) -> Option<PaneId> {
-        match self.panes.get(&finder)? {
-            Pane::Finder(f) => f.editor,
-            _ => None,
+            Pane::Finder(_) | Pane::Preview { .. } => bail!("pane {id} is a finder, not a terminal"),
         }
     }
 
@@ -516,16 +498,11 @@ impl Server {
         Ok(id)
     }
 
-    /// Bytes for a pane: a terminal gets them as typed; a finder gets them as keys (or its editor gets them).
+    /// Bytes for a pane: a terminal gets them as typed; a finder gets them as keys.
     pub(super) fn write_to(&mut self, id: PaneId, bytes: Vec<u8>) {
         match self.panes.get(&id) {
             Some(Pane::Term(p)) => p.write(bytes),
             Some(Pane::Finder(_) | Pane::Preview { .. }) => {
-                let editor = self.finder_of(id).and_then(|(fid, _)| self.finder_editor(fid));
-                if let Some(editor) = editor.and_then(|e| self.term(e)) {
-                    editor.write(bytes);
-                    return;
-                }
                 // Text for a finder is typed as keys, one character at a time.
                 for c in String::from_utf8_lossy(&bytes).chars() {
                     let code = match c {
@@ -548,16 +525,8 @@ impl Server {
             self.type_into(id, key);
             return;
         };
-        let action = match self.finder_mut(fid) {
-            Some(f) => match f.editor {
-                Some(editor) => {
-                    self.type_into(editor, key);
-                    return;
-                }
-                None => f.handle_key(key, preview),
-            },
-            None => return,
-        };
+        let Some(f) = self.finder_mut(fid) else { return };
+        let action = f.handle_key(key, preview);
         self.finder_action(fid, action);
     }
 
@@ -626,8 +595,7 @@ impl Server {
                     Some(Color::Rgb(r, g, b)) => Some(format!("#{r:02x}{g:02x}{b:02x}")),
                     _ => None,
                 };
-                let (kind, title, cwd, editor, terminal_command, pane_command, rect, cursor) = match self.panes.get(&id)
-                {
+                let (kind, title, cwd, terminal_command, pane_command, rect, cursor) = match self.panes.get(&id) {
                     Some(Pane::Term(p)) => {
                         let spawned = (!p.command.is_empty()).then(|| p.command.join(" "));
                         let running = p.running_command().map(|c| c.join(" ")).or_else(|| p.program());
@@ -637,17 +605,17 @@ impl Server {
                             [c.column.0, c.line.0.max(0) as usize]
                         };
                         let kind = if self.is_docs_pane(id) { "docs" } else { "terminal" };
-                        (kind, p.display_title(), p.cwd(), None, spawned, running, body, Some(cursor))
+                        (kind, p.display_title(), p.cwd(), spawned, running, body, Some(cursor))
                     }
                     Some(Pane::Finder(f)) => {
-                        ("finder", "finder".to_owned(), Some(f.dir.clone()), f.editor, None, None, frame, None)
+                        ("finder", "finder".to_owned(), Some(f.dir.clone()), None, None, frame, None)
                     }
                     Some(Pane::Preview { finder }) => {
-                        let (dir, editor) = match self.panes.get(finder) {
-                            Some(Pane::Finder(f)) => (Some(f.dir.clone()), f.editor),
-                            _ => (None, None),
+                        let dir = match self.panes.get(finder) {
+                            Some(Pane::Finder(f)) => Some(f.dir.clone()),
+                            _ => None,
                         };
-                        ("preview", "preview".to_owned(), dir, editor, None, None, frame, None)
+                        ("preview", "preview".to_owned(), dir, None, None, frame, None)
                     }
                     None => continue,
                 };
@@ -691,7 +659,6 @@ impl Server {
                     "visible": ti == self.active && (!self.shows_one(tab) || tab.focus == id),
                     "x": rect.x, "y": rect.y, "cols": rect.width, "rows": rect.height,
                     "cwd": cwd,
-                    "editor_pane": editor,
                 }));
             }
         }

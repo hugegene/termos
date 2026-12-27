@@ -1,5 +1,10 @@
 # Plan: save and close keys that work on Mac and Linux, and editing without Neovim
 
+> **Changed 2026-12-27:** the finder no longer edits files
+> ([the finder only shows files](2026-12-27-finder-view-only.md)). What this plan says about the editor
+> (its keys, nano before the default editor, `TOS_EDITOR`) now holds for `tos edit FILE` and for editing a
+> pane's scrollback. The grid no longer saves, so its `Ctrl+s` is gone.
+
 **Status:** built 2026-11-13, with the nano fallback (**Changed: nano before the default editor**, at the end) ·
 **Date:** 2026-11-13 · **Decided by:** the user chose S, `Ctrl+s` and `Ctrl+e`
 (2026-11-13), over A (`Ctrl+k`) and over `Ctrl+s` with `Ctrl+q` · **Finding:**

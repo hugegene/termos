@@ -1,5 +1,8 @@
 # Plan: edit xlsx, docx and pptx in tos
 
+> **Changed 2026-12-27:** the finder no longer edits files
+> ([the finder only shows files](2026-12-27-finder-view-only.md)). This plan, which was never built, is dropped.
+
 **Status:** planned, not built · **Date:** 2026-11-11 · **Related:**
 [grid copy and open in app](2026-11-11-grid-copy-and-open-in-app.md) (its `o` key is where every refusal here points),
 [video and Office previews](2026-11-07-video-and-office-previews.md) (the readers this builds on) · **Findings:**

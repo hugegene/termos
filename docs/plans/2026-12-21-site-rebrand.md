@@ -139,6 +139,9 @@ browser tab:
 frame, and its blue sky matches the brand cyan. The text-heavy frames of Claude writing `plan.md` turn into grey
 noise at link-preview size. The old preview used the same picture, from the full tour.
 
+**Changed 2026-12-27:** the short GIF was recorded again and has 100 frames. The same scene is now frame 98
+(33.7 s), which is `render.py`'s default.
+
 **Steps:**
 1. `scripts/social-preview/card.html` and `render.py`. Render the card, look at it, adjust.
 2. `README.md`: the logo, linked to `https://termos.ji-eeo.com/`, and the purple platforms badge.

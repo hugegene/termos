@@ -350,15 +350,17 @@ fn tabs_by_key_and_click() {
     s.wait_until("the bar without tab 2", |t| t.lines().next().is_some_and(|l| l.starts_with(" 1 work ×   + ")));
 }
 
+/// The finder shows files and edits none (docs/plans/2026-12-27-finder-view-only.md).
 #[test]
-fn finder_previews_and_edits() {
+fn finder_previews_and_never_edits() {
     let mut env = Env::new("e2e-finder");
     let files = env.root.join("files");
     fs::create_dir_all(files.join("sub")).unwrap();
     fs::write(files.join("notes.md"), "# Notes Title\n\nSome *body* text.\n\n- one\n- two\n").unwrap();
     fs::write(files.join("data.csv"), "name,qty\napple,3\npear,10\n").unwrap();
     fs::write(files.join("code.rs"), "fn main() {\n    println!(\"hi\");\n}\n").unwrap();
-    // A fake editor: shows which file it got, waits for a line, then appends to the file.
+    // A fake editor, which the finder must never start: it shows which file it got, waits for a line, then
+    // appends to the file.
     let editor = env.root.join("fake-editor");
     fs::write(&editor, "#!/bin/sh\necho \"EDITING $1\"\nread line\necho \"$line\" >> \"$1\"\n").unwrap();
     std::os::unix::fs::PermissionsExt::set_mode(&mut fs::metadata(&editor).unwrap().permissions(), 0o755);
@@ -391,19 +393,23 @@ fn finder_previews_and_edits() {
     assert!(!text.contains("# Notes"), "headings are rendered, not raw:\n{text}");
     assert!(text.contains("• one"), "list bullets:\n{text}");
 
-    // Enter in the list focuses the preview, whose caption says what Enter does there (the rest of it doesn't
-    // fit beside the key list at 120 columns).
+    // Enter in the list focuses the preview, whose caption offers no editing (the rest of it doesn't fit beside
+    // the key list at 120 columns).
     s.send(b"\r");
-    s.wait_for("Enter edit · o app");
-    assert!(!s.text().contains("EDITING"), "Enter in the list started the editor");
-    // Enter in the preview opens the editor inside the finder; when it exits, the preview shows the change.
+    s.wait_until("the preview's caption", |t| t.lines().last().is_some_and(|l| l.contains("o app · [ ] page")));
+    assert!(!s.text().contains("Enter edit"), "{}", s.text());
+    // Enter in the preview, which opened the editor until 2026-12-27, says the finder doesn't edit. `e` and `E`,
+    // which opened it too, do nothing.
     s.send(b"\r");
-    s.wait_for("EDITING");
-    s.wait_for("✎ notes.md");
-    s.send(b"added by the editor\r");
-    s.wait_for("added by the editor");
-    s.wait_until("editor closed", |t| !t.contains("EDITING"));
-    assert!(fs::read_to_string(files.join("notes.md")).unwrap().ends_with("added by the editor\n"));
+    s.wait_for("the finder doesn't edit files: o opens it in its default app");
+    s.send(b"eE");
+    sleep(Duration::from_millis(400));
+    assert!(!s.text().contains("EDITING"), "the finder started the editor:\n{}", s.text());
+    assert!(env.panes().iter().all(|p| p.get("editor_pane").is_none()), "list-panes still has editor_pane");
+    assert_eq!(
+        fs::read_to_string(files.join("notes.md")).unwrap(),
+        "# Notes Title\n\nSome *body* text.\n\n- one\n- two\n"
+    );
 
     // ← back to the list. Filter: / then letters narrows the list.
     s.send(b"\x1b[D");
@@ -707,7 +713,7 @@ fn slash_finds_in_the_finder_preview() {
     s.wait_for("/needle▏ · match 1 of 2");
     s.wait_for("type to find · Enter keep · Esc cancel");
     s.send(b"\r");
-    s.wait_for("n next · N previous · Esc clear");
+    s.wait_for("n next · N previous · v select · Esc clear");
     s.send(b"n");
     s.wait_for("/needle · match 2 of 2");
     // Esc clears the matches; the preview keeps focus.
@@ -1858,12 +1864,10 @@ fn spreadsheets_word_and_powerpoint() {
     // The status bar drops hints from the end when there isn't room, so only the first ones are checked.
     assert!(bar.contains("Enter grid · o app · [ ] sheet · / find"), "status bar: {bar}");
 
-    // Enter opens that sheet in the grid, read-only; [ goes back a sheet there too.
+    // Enter opens that sheet in the grid; [ goes back a sheet there too.
     s.send(b"\r");
     s.wait_for("▦ a-budget.xlsx");
-    s.wait_for("sheet 2/2 Notes · row 0/0 · col 1 · read-only");
-    s.send(b"e");
-    s.wait_for("read-only: tos can't save .xlsx");
+    s.wait_for("sheet 2/2 Notes · row 0/0 · col 1");
     s.send(b"[");
     s.wait_until("sheet 1 in the grid", |t| t.contains("sheet 1/2 Budget · row 0/2") && t.contains("Pears"));
     s.send(b"q");
@@ -1872,12 +1876,12 @@ fn spreadsheets_word_and_powerpoint() {
     // Word and PowerPoint as Markdown.
     s.send(b"hj");
     s.wait_until("the docx", |t| t.contains("Trip report") && t.contains("We went to Lisbon"));
-    // tos can't edit a docx: its preview's caption has no Enter, and Enter there says so.
+    // The finder edits nothing: a docx preview's caption has no Enter, and Enter there says so.
     s.send(b"\r");
     s.wait_for("o app · [ ] page · / find · ←→ focus");
     assert!(!s.text().lines().last().unwrap_or_default().contains("Enter"), "{}", s.text());
     s.send(b"\r");
-    s.wait_for("tos can't edit .docx; o opens it in its default app");
+    s.wait_for("the finder doesn't edit files: o opens it in its default app");
     // ← back to the list, and on to the pptx.
     s.send(b"\x1b[Dj");
     s.wait_for("pptx · 3 slides");
@@ -2008,8 +2012,9 @@ fn old_one_pane_finder_comes_back_as_two() {
             "name": "finder", "auto_name": false, "zoomed": false, "sync": false, "focus": 0,
             "layout": {"Pane": {
                 "kind": "Finder", "name": null, "cwd": dir, "command": null,
+                // `editing` named the file open in the finder's editor, which went on 2026-12-27: it's ignored.
                 "finder": {"dir": dir, "selected": "b.txt", "show_hidden": false, "focus_preview": true,
-                           "scroll": 0, "editing": null}
+                           "scroll": 0, "editing": files.join("a.txt")}
             }}
         }]
     });
@@ -2023,8 +2028,9 @@ fn old_one_pane_finder_comes_back_as_two() {
     assert_eq!(kinds, ["finder", "preview"]);
 }
 
+/// The grid is a table to copy cells from. It edited CSV until 2026-12-27; now no key changes the file.
 #[test]
-fn csv_grid_editing() {
+fn csv_grid_copies_and_never_edits() {
     let env = Env::new("e2e-grid");
     let files = env.root.join("sheet");
     fs::create_dir_all(&files).unwrap();
@@ -2051,19 +2057,14 @@ fn csv_grid_editing() {
     let clip = wait("clipboard", || s.proxy.clipboard.lock().unwrap().last().cloned());
     assert_eq!(clip, "apple\t3\npear\t10");
     s.wait_for("copied 2 rows × 2 columns");
-    // Back to the top left.
+    // Back to the top left, then the keys that changed apple's qty from 3 to 5 and added a row under it: `j` and
+    // `l` move to the 3, and nothing changes, on screen or in the file.
     s.send(b"g0");
-    // Change apple's qty from 3 to 5.
-    s.send(b"jle\x7f5\r");
-    s.wait_for("● unsaved");
-    // Add a row under apple and name it kiwi.
-    s.send(b"a0ekiwi\r");
-    // Ctrl+s saves: tos hands it to the grid instead of starting scroll mode. Ctrl+e closes.
-    s.send(b"\x13");
-    // Not `wait_for("saved ")`: the title's "● unsaved ┐" holds that text before anything is saved. The mark
-    // leaves the title when the grid has saved (docs/findings/2026-12-26-e2e-test-races.md).
-    s.wait_until("the grid's saved message", |t| t.contains("saved ") && !t.contains("● unsaved"));
-    assert_eq!(fs::read_to_string(files.join("data.csv")).unwrap(), "name,qty\napple,5\nkiwi,\npear,10\n");
+    s.send(b"jle\x7f5\ra");
+    let text = s.wait_for("row 1/2 · col 2");
+    assert!(!text.contains("unsaved") && text.contains("apple") && text.contains("pear"), "{text}");
+    assert_eq!(fs::read_to_string(files.join("data.csv")).unwrap(), "name,qty\napple,3\npear,10\n");
+    // Ctrl+e closes.
     s.send(b"\x05");
     s.wait_until("grid closed", |t| !t.contains("▦ data.csv"));
 }
@@ -2096,7 +2097,7 @@ fn finder_arrows_pages_and_captions() {
     s.send(b"\x1b[B");
     s.wait_until("the long file", |t| shows(t, "line 1"));
     s.send(b"\x1b[C");
-    s.wait_until("the preview's caption", |_| bar(&s).ends_with("Enter edit · o app · [ ] page"));
+    s.wait_until("the preview's caption", |_| bar(&s).ends_with("o app · [ ] page · / find · ←→ focus"));
     s.send(b"\x1b[B\x1b[B\x1b[B");
     s.wait_until("scrolled 3 lines", |t| shows(t, "line 4") && !shows(t, "line 3"));
     s.send(b"]");
@@ -2161,7 +2162,7 @@ fn show_screens() {
     println!("{}\n{}", "=".repeat(110), s.text());
 }
 
-/// Opens a file in the real Neovim (needs `nvim`), types, and closes without saving. Run with:
+/// Opens a file in the real Neovim with `tos edit` (needs `nvim`), types, and closes without saving. Run with:
 /// `cargo test -p tos --test e2e real_neovim -- --ignored --nocapture`
 #[test]
 #[ignore]
@@ -2171,17 +2172,9 @@ fn real_neovim() {
     let files = env.root.join("n");
     fs::create_dir_all(&files).unwrap();
     fs::write(files.join("a.md"), "# Hello\n").unwrap();
-    env.tos(&["start"]);
-    let out = Command::new(TOS)
-        .args(["-s", &env.session, "finder", files.to_str().unwrap()])
-        .envs(env.vars.iter().map(|(k, v)| (k, v)))
-        .env("TOS_SESSION", &env.session)
-        .output()
-        .unwrap();
-    assert!(out.status.success());
     let s = env.attach(110, 26);
-    s.wait_for("a.md");
-    s.send(b"\r\r");
+    s.wait_for("$");
+    env.tos(&["edit", files.join("a.md").to_str().unwrap()]);
     s.wait_for("Ctrl+s save");
     // Ctrl+s saves: tos hands it to Neovim instead of starting scroll mode.
     s.send(b"saved line\x13");
@@ -2217,22 +2210,21 @@ fn stand_in_editor(path: &Path) {
     Command::new("chmod").arg("755").arg(path).status().unwrap();
 }
 
-/// Opens `a.md` from the finder in `env` and waits for the stand-in editor.
-fn edit_from_finder(env: &Env) -> Screen {
+/// Opens `a.md` with `tos edit` in `env` and waits for the stand-in editor. (Until 2026-12-27 these tests
+/// opened it from the finder, which no longer edits.)
+fn edit_a_file(env: &Env) -> Screen {
     let files = env.root.join("f");
     fs::create_dir_all(&files).unwrap();
     fs::write(files.join("a.md"), "# Hi\n").unwrap();
     env.tos(&["start"]);
-    open_finder(env, &files);
     let s = env.attach(130, 30);
-    s.wait_for("a.md");
-    s.send(b"\r\r");
+    env.tos(&["edit", files.join("a.md").to_str().unwrap()]);
     s.wait_for("EDITING");
     s
 }
 
-/// Without Neovim, Enter opens nano, with its own keys: the editor's frame names them, and a tip says once how
-/// to get Neovim. Plan: docs/plans/2026-11-13-editor-save-keys.md ("nano before the default editor").
+/// Without Neovim, `tos edit` opens nano, and a tip says once how to get Neovim.
+/// Plan: docs/plans/2026-11-13-editor-save-keys.md ("nano before the default editor").
 #[test]
 fn editing_without_neovim_opens_nano() {
     let (mut env, bin) = env_without_neovim("e2e-nano");
@@ -2241,29 +2233,26 @@ fn editing_without_neovim_opens_nano() {
     let other = env.root.join("ed");
     stand_in_editor(&other);
     env.set("VISUAL", &other.display().to_string());
-    let s = edit_from_finder(&env);
+    let s = edit_a_file(&env);
     s.wait_for("editing in nano: Neovim isn't installed");
-    s.wait_for("nano · Ctrl+s save · Ctrl+x close");
     s.send(b"\r");
     s.wait_until("the editor closed", |t| !t.contains("EDITING"));
 }
 
-/// Without Neovim or nano, Enter opens `$VISUAL` (or `$EDITOR`, or vi), and the frame says it has its own keys.
+/// Without Neovim or nano, `tos edit` opens `$VISUAL` (or `$EDITOR`, or vi).
 #[test]
 fn editing_without_neovim_or_nano_opens_visual() {
     let (mut env, _bin) = env_without_neovim("e2e-nonano");
     let editor = env.root.join("ed");
     stand_in_editor(&editor);
     env.set("VISUAL", &editor.display().to_string());
-    let s = edit_from_finder(&env);
+    let s = edit_a_file(&env);
     s.wait_for("editing in ed: Neovim isn't installed");
-    s.wait_for("ed · its own keys save and close");
-    assert!(!s.text().contains("Ctrl+s save · Ctrl+e close"), "{}", s.text());
     s.send(b"\r");
     s.wait_until("the editor closed", |t| !t.contains("EDITING"));
 }
 
-/// Without Neovim, opens a file in the real nano (needs `/usr/bin/nano`, and no `nvim` there): Ctrl+s, handed to
+/// Without Neovim, `tos edit` opens a file in the real nano (needs `/usr/bin/nano`, and no `nvim` there): Ctrl+s, handed to
 /// nano by tos, saves, and Ctrl+x closes. Run with:
 /// `cargo test -p tos --test e2e real_nano -- --ignored --nocapture`
 #[test]
@@ -2276,11 +2265,8 @@ fn real_nano() {
     fs::create_dir_all(&files).unwrap();
     fs::write(files.join("a.txt"), "hello\n").unwrap();
     env.tos(&["start"]);
-    open_finder(&env, &files);
     let s = env.attach(110, 26);
-    s.wait_for("a.txt");
-    s.send(b"\r\r");
-    s.wait_for("nano · Ctrl+s save · Ctrl+x close");
+    env.tos(&["edit", files.join("a.txt").to_str().unwrap()]);
     s.wait_for("GNU nano");
     s.send(b"more ");
     s.wait_for("more hello");

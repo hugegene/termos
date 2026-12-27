@@ -74,11 +74,6 @@ impl Kind {
             Kind::Binary => "binary",
         }
     }
-
-    /// Whether a text editor can open this kind of file.
-    pub fn is_editable(&self) -> bool {
-        matches!(self, Kind::Markdown | Kind::Html | Kind::Csv { .. } | Kind::Text { .. })
-    }
 }
 
 /// Preview content for one file or folder.
@@ -451,12 +446,10 @@ mod tests {
         assert_eq!(detect(dir.path()), Kind::Dir);
         assert_eq!(detect(&p("doc.PDF")), Kind::Pdf);
         assert_eq!(detect(&p("download")), Kind::Pdf);
-        assert!(!Kind::Pdf.is_editable());
         fs::write(p("clip.MOV"), "").unwrap();
         fs::write(p("types.ts"), "export {}").unwrap();
         assert_eq!(detect(&p("clip.MOV")), Kind::Video);
         assert_eq!(detect(&p("types.ts")), Kind::Text { syntax: Some("ts".into()) });
-        assert!(!Kind::Video.is_editable());
         for (name, kind) in [
             ("a.XLSX", Kind::Sheet("xlsx")),
             ("a.ods", Kind::Sheet("ods")),
@@ -466,7 +459,6 @@ mod tests {
         ] {
             fs::write(p(name), "").unwrap();
             assert_eq!(detect(&p(name)), kind, "{name}");
-            assert!(!kind.is_editable());
         }
         assert_eq!(Kind::Sheet("xlsm").label(), "xlsm");
     }

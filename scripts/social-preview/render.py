@@ -10,7 +10,7 @@ preview, the repo's own. The steps:
 
 Run it from anywhere, after re-recording the demo or changing the logo or the card:
 
-  python3 scripts/social-preview/render.py               # frame 112: the finder previewing a picture
+  python3 scripts/social-preview/render.py               # frame 98: the finder previewing a picture
   python3 scripts/social-preview/render.py --frame 52    # another frame of the short GIF
 
 It needs Pillow and Google Chrome or Chromium. Plan: docs/plans/2026-12-21-site-rebrand.md.
@@ -58,7 +58,7 @@ def find_chrome():
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--gif", type=pathlib.Path, default=ROOT / "docs/images/demo-short.gif")
-    parser.add_argument("--frame", type=int, default=112, help="the frame of the GIF to show (default: 112)")
+    parser.add_argument("--frame", type=int, default=98, help="the frame of the GIF to show (default: 98)")
     parser.add_argument("--out", type=pathlib.Path, default=ROOT / "docs/images/social-preview.png")
     args = parser.parse_args()
 

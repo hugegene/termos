@@ -83,7 +83,9 @@ This applies to answers in chat and to everything in `docs/`.
     poller logs or how its tabs start: `python3 scripts/demo/chief.py`. Plan:
     [docs/plans/2026-12-27-chief-demo-gif.md](docs/plans/2026-12-27-chief-demo-gif.md).
   - `scripts/demo/`: `record.py` records the README's demos: `docs/images/demo-short.gif` (the top),
-    `finder-demo.gif` (the full tour) and `finder-demo.webp`: attach, the finder, then Claude Code in a new tab.
+    `finder-demo.gif` (the full tour) and `finder-demo.webp`: attach, the finder, Claude Code in a new tab
+    writing a plan into `plans/`, the finder finding and copying lines of it for Claude, then each kind of file.
+    It leaves out stretches of Claude's work that show your login name, and warns if it showed elsewhere.
     Re-run it after changing what the finder shows or its keys, with the user's media:
     `python3 scripts/demo/record.py --video ~/ghibli-video/output/full_v5_depth8/babyplayful_ghibli.mp4
     --image ~/ghibli-video/output/t2v/flying_baby.mp4`.

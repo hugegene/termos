@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>termos: a terminal OS and terminal workspace</title>
-<meta name="description" content="termos (tos) is a terminal OS: a terminal workspace with sessions, tabs and splits, and a terminal file finder that previews and edits PDFs, images, videos, Office files and CSV. One line to install on Linux and macOS.">
+<meta name="description" content="termos (tos) is a terminal OS: a terminal workspace with sessions, tabs and splits, and a terminal file finder that previews PDFs, images, videos, Office files and CSV. One line to install on Linux and macOS.">
 <link rel="canonical" href="https://termos.ji-eeo.com/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://termos.ji-eeo.com/">
 <meta property="og:title" content="termos: a terminal OS">
-<meta property="og:description" content="Drop all desktop apps, use tos. A terminal workspace with a terminal file finder that previews and edits your files.">
+<meta property="og:description" content="Drop all desktop apps, use tos. A terminal workspace with a terminal file finder that previews your files.">
 <meta property="og:image" content="https://termos.ji-eeo.com/social-preview.png">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
@@ -22,7 +22,7 @@
   "@type": "SoftwareApplication",
   "name": "termos",
   "alternateName": "tos",
-  "description": "A terminal OS: a terminal workspace with sessions, tabs and splits, and a terminal file finder that previews and edits files.",
+  "description": "A terminal OS: a terminal workspace with sessions, tabs and splits, and a terminal file finder that previews files.",
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "Linux, macOS",
   "url": "https://termos.ji-eeo.com/",
@@ -156,8 +156,8 @@
 <main class="wrap">
   <div class="shot">
     <img src="demo-short.gif" width="832" height="618" loading="eager"
-         alt="termos as a companion for Claude Code, in 33 seconds: a finder tab; tos claude in a new tab writing plan.md, which opens in the docs pane beside it; lines copied from the docs pane and pasted into Claude's prompt; back in the finder, / finds plan.md; then a web page edited in Neovim, a PDF page and a picture">
-    <p>The finder, then <code>tos claude</code> writing a plan that opens in the docs pane beside it, then the finder finding it and previewing the rest.</p>
+         alt="termos as a companion for Claude Code, in 35 seconds: a finder tab; tos claude in a new tab writing a plan into a folder, plans, which opens in the docs pane beside it; back in the finder, into the folder, where the plan is previewed; / finds a word in it, v, j and y copy the lines of that step, and Ctrl+Shift+v pastes them into Claude's prompt; then out of the folder: a web page shown as formatted text, a spreadsheet, a PDF page and a picture">
+    <p>The finder, then <code>tos claude</code> writing a plan into a folder. The finder goes into the folder, finds a word in the plan and copies a few lines for Claude, then previews a web page, a spreadsheet, a PDF and a picture.</p>
   </div>
 
   <section>
@@ -169,7 +169,7 @@
       </div>
       <div class="card">
         <h3>A terminal file finder</h3>
-        <p>Previews PDFs, images, video frames, Word, PowerPoint, spreadsheets, Markdown and HTML, right in the terminal. Edits text in Neovim and CSV in a grid.</p>
+        <p>Previews PDFs, images, video frames, Word, PowerPoint, spreadsheets, Markdown and HTML, right in the terminal. Find a word in a preview, select a few lines and copy them.</p>
       </div>
       <div class="card">
         <h3>AI agents side by side</h3>
@@ -210,14 +210,14 @@
         <tr><td>A PDF reader</td><td>a PDF's text, or its pages as images, with zoom</td></tr>
         <tr><td>An image viewer</td><td>real images in Ghostty, kitty, WezTerm, iTerm2 and xterm (with sixel)</td></tr>
         <tr><td>A video player, for a look</td><td>its length, size and a frame; <code>o</code> plays it</td></tr>
-        <tr><td>A text editor, for quick edits</td><td>Neovim inside the preview: <code>Ctrl+s</code> saves, <code>Ctrl+e</code> closes (nano without Neovim)</td></tr>
-        <tr><td>Excel or Numbers, for a quick look</td><td>spreadsheets as tables, and CSV edited in a grid</td></tr>
+        <tr><td>A text editor, to read and copy</td><td>code, Markdown and HTML shown formatted: <code>/</code> finds a word, <code>v</code> selects lines, <code>y</code> copies them</td></tr>
+        <tr><td>Excel or Numbers, for a quick look</td><td>spreadsheets and CSV as tables, with a grid to select and copy cells</td></tr>
         <tr><td>Word or PowerPoint, for reading</td><td>documents and slides shown as Markdown</td></tr>
         <tr><td>tmux or zellij</td><td>tabs, splits and sessions that come back after a reboot, with zellij's keys (tmux's are opt-in)</td></tr>
       </tbody>
     </table>
     </div>
-    <p class="note">Some jobs still need the app: tos can't save spreadsheets or Word files, and <code>o</code> opens them there.</p>
+    <p class="note">Some jobs still need the app: the finder shows files and doesn't change them. <code>o</code> opens a file in its app, and <code>tos edit FILE</code> opens it in an editor in a new pane.</p>
   </section>
 </main>
 

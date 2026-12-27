@@ -348,14 +348,10 @@ impl Server {
                 let dir = dir.unwrap_or_else(|| "/".into());
                 let id = self.alloc_pane();
                 let mut finder = Finder::new(id, dir, self.content_area(), self.frames, self.tx.clone());
-                let editing = p.finder.as_ref().and_then(|state| {
+                if let Some(state) = p.finder.as_ref() {
                     finder.restore_state(state);
-                    state.editing.clone().filter(|f| f.is_file())
-                });
-                self.panes.insert(id, Pane::Finder(Box::new(finder)));
-                if let Some(file) = editing {
-                    self.open_editor(id, file);
                 }
+                self.panes.insert(id, Pane::Finder(Box::new(finder)));
                 // Finders saved before previews had panes of their own have no link; give them one.
                 let link = p.link.unwrap_or(u32::MAX - id);
                 links.finders.insert(link, id);

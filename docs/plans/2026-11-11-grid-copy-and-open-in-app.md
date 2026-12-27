@@ -1,5 +1,10 @@
 # Plan: copy a range in the grid, `o` to open files in their app, Enter only for editing in tos, and shorter captions
 
+> **Changed 2026-12-27:** the finder no longer edits files
+> ([the finder only shows files](2026-12-27-finder-view-only.md)). Copying a range and `o` are as this
+> plan says. `Enter` in the preview now opens the grid for CSV and spreadsheets only, `E` is gone, and the grid
+> is read-only for CSV too.
+
 **Status:** built (2026-11-12); the check by hand (H) is yours · **Date:** 2026-11-11 · **Related:**
 [editing xlsx, docx and pptx](2026-11-11-office-editing.md) (moved out of this plan; it makes Enter edit docx and
 pptx), [video and Office previews](2026-11-07-video-and-office-previews.md) (Enter on a video changes here),

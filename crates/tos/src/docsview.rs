@@ -1149,11 +1149,13 @@ impl Docs {
         self.following = false;
     }
 
-    /// `v`: whole lines, starting at the first line on screen.
+    /// `v`: whole lines, starting at the line `/` found, if it's on screen, else at the first line on screen.
     fn select_lines(&mut self) {
         if self.body_rows > 0 {
             let top = self.scroll_top();
-            self.start_selection(Selection::keys(top));
+            let found = self.found_here().and_then(|f| f.find.current()).map(|hit| hit.line);
+            let line = found.filter(|l| (top..top + self.body_rows).contains(l)).unwrap_or(top);
+            self.start_selection(Selection::keys(line));
         }
     }
 
@@ -2020,6 +2022,21 @@ mod tests {
         docs.key(key(KeyCode::Char('V')));
         docs.key(key(KeyCode::Esc));
         assert!(docs.selection.is_none());
+    }
+
+    #[test]
+    fn v_after_a_find_starts_at_the_found_line() {
+        let (_dir, mut docs, _) = one_file("one\n\ntwo\n\nthree\n");
+        screen(&mut docs, 40, 10);
+        docs.key(key(KeyCode::Char('/')));
+        typed(&mut docs, "two");
+        screen(&mut docs, 40, 10);
+        docs.key(key(KeyCode::Enter));
+        screen(&mut docs, 40, 10);
+        docs.key(key(KeyCode::Char('v')));
+        docs.key(key(KeyCode::Char('j')));
+        docs.key(key(KeyCode::Char('j')));
+        assert_eq!(docs.key(key(KeyCode::Char('y'))), Outcome::Copy("two\n\nthree".into()));
     }
 
     #[test]

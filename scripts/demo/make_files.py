@@ -48,7 +48,7 @@ Plans and numbers for the bakery's **winter season**.
 > Opening hours change on *1 December*.
 """
 
-# One element per line: the demo edits it in Neovim by moving down a fixed number of lines.
+# One element per line. (Until 2026-12-27 the demo edited it in Neovim, by moving down a fixed number of lines.)
 INDEX_HTML = """\
 <!doctype html>
 <html>
