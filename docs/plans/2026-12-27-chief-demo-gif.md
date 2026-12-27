@@ -13,6 +13,10 @@
 > [how big the captions can be](../findings/2026-12-27-caption-size.md); decided in
 > [the finder demo's plan](2026-11-13-finder-demo-gif.md).
 
+> **Changed 2026-12-27, later still:** the poller's tab is named `tos-chief`, not `poller`
+> ([plan](2026-12-27-poller-tab-named-tos-chief.md)). Where this plan says the `poller` tab, the tab bar now
+> shows `tos-chief`. Recorded again for it: 65 seconds shown of 70 recorded, 832×662 pixels, 1.0 MB.
+
 ## Decision
 
 - **One GIF, `docs/images/chief-demo.gif`,** replaces the one recorded when `tos chief` was prbot. The README,

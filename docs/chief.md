@@ -12,7 +12,7 @@ chief comes with `tos`: it is a Python script inside the `tos` program, which `t
 
 ```
  ┌────────┐ 1. search, every 60 s  ┌──────────────────────┐ 2. tos -s chief action new-tab -n rev-487 …  ┌──────────────────────┐
- │ GitHub │ ◀───────────────────── │ poller tab:          │ ───────────────────────────────────────────▶ │ session "chief"      │
+ │ GitHub │ ◀───────────────────── │ tab tos-chief:       │ ───────────────────────────────────────────▶ │ session "chief"      │
  └────────┘                        │ tos chief poll       │                                              │  tab rev-487: claude │
                                    └──────────────────────┘                                              └──────────────────────┘
 ```
@@ -114,12 +114,13 @@ tos kill-session chief       # stop everything
 ```
 With `MUX=zellij` the session is zellij's: type `zellij` in place of `tos` in these two. The keys are the same.
 
-**Where it runs:** with `MUX=auto` and `SESSION=auto` (the defaults), `tos chief start` joins the session you type it in. The poller's tab and the job tabs open beside your own, and each job tab opens without taking focus from yours: `poller started in tos session 'main' (you're in it)`.
+**Where it runs:** with `MUX=auto` and `SESSION=auto` (the defaults), `tos chief start` joins the session you type it in. The poller's tab, named `tos-chief`, and the job tabs open beside your own, and each job tab opens without taking focus from yours: `poller started in tos session 'main' (you're in it)`.
 
 Typed outside any session, it uses chief's own session, `chief`: the one already running, in tos or zellij, or a new one in the background (`outside any session, so chief's own; the only multiplexer installed`). With both installed and no `chief` session running, it asks you to set `MUX`.
 
 - **It remembers where,** in the file `started`, so `tos chief ls` and the rest look there wherever you type them. Run `tos chief start` somewhere else while the poller runs, and it tells you where the poller is and how to move it, instead of starting a second one. To move it, `tos chief stop` first; job tabs still open in the old place keep running there, but chief no longer sees them.
-- **Ending your session ends chief too:** `Ctrl+q` in tos ends the session, the poller and its job tabs. Detaching doesn't. Attaching to an ended session again brings the `poller` tab back, but not the poller: tos puts a shell there with its command typed but not run, and zellij a pane that waits for Enter. Press Enter, or `tos chief start`, which opens a new `poller` tab and closes the old one, or, if a shell runs in it, leaves it open without the name. Only one poller runs at a time: a second one stops at once.
+- **Ending your session ends chief too:** `Ctrl+q` in tos ends the session, the poller and its job tabs. Detaching doesn't. Attaching to an ended session again brings the poller's tab, `tos-chief`, back, but not the poller: tos puts a shell there with its command typed but not run, and zellij a pane that waits for Enter. Press Enter, or `tos chief start`, which opens a new `tos-chief` tab and closes the old one, or, if a shell runs in it, leaves it open without the name. Only one poller runs at a time: a second one stops at once.
+- **The tab was named `poller` until tos 0.4.22.** A poller that an older tos started keeps running in its `poller` tab after `tos update`. `tos chief stop` still finds it there, and `tos chief start` gives that tab the name `tos-chief` without stopping the poller.
 - **chief never starts, deletes or renames a session of yours.** If the session it joined isn't running any more, commands that need it say so. Its own `chief` session it starts when needed, as before.
 - `MUX=tos` or `MUX=zellij`, and `SESSION=<name>`, pin either one. `SESSION=chief` gives the old behaviour: always chief's own session, in the background. If you're in one multiplexer started inside the other, chief can't tell which is which, and asks you to set `MUX`.
 
@@ -221,7 +222,7 @@ export button does nothing". That Claude reads the folder's `CLAUDE.md` and writ
                                                                        │    moves the file to doing/
                                                                        │ 5. the tab is gone: moves it to done/
  ┌─────────────────────────────┐ 3. new-tab -n iss-widgets-export-button  ┌──────────────────────┐
- │ tab iss-widgets-export-…:   │ ◀─────────────────────────────────────── │ poller tab:          │
+ │ tab iss-widgets-export-…:   │ ◀─────────────────────────────────────── │ tab tos-chief:       │
  │ tos claude, in ~/src/widgets│                                          │ tos chief poll       │
  └─────────────────────────────┘ ───────────────────────────────────────▶ └──────────────────────┘
                                   4. list-tabs no longer has the tab
@@ -257,7 +258,7 @@ The poller, a plain script, reads that line; no Claude decides the order. Say `t
 
 ```
  ┌──────────────────────┐ 1. reads the first file, …-button.md:      ┌───────────────────────────┐
- │ poller tab:          │    depends: …-endpoint.md                  │ ~/tos-issues              │
+ │ tab tos-chief:       │    depends: …-endpoint.md                  │ ~/tos-issues              │
  │ tos chief poll       │ ─────────────────────────────────────────▶ │  todo/   doing/   done/   │
  └──────────────────────┘ 2. moves …-endpoint.md to doing/           └───────────────────────────┘
         │   ▲             5. moves …-endpoint.md to done/
@@ -307,7 +308,7 @@ Say `todo/` holds these three files:
 
 ```
  ┌──────────────────┐ 1. opens, in one look   ┌───────────────────────────────────────────────┐
- │ poller tab:      │ ──────────────────────▶ │ tab iss-termos-fix-the-help-text (~/termos)   │
+ │ tab tos-chief:   │ ──────────────────────▶ │ tab iss-termos-fix-the-help-text (~/termos)   │
  │ tos chief poll   │ 2. sees it is closed    │                                               │
  │                  │ ◀────────────────────── └───────────────────────────────────────────────┘
  │                  │ 1. opens, in one look   ┌───────────────────────────────────────────────┐

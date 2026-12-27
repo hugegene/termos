@@ -1426,13 +1426,18 @@ def mux_problem():
     return None
 
 
+POLLER_TAB = "tos-chief"  # the name of the poller's tab
+OLD_POLLER_TABS = ("poller",)  # its names before, which a poller started by an older tos still runs under
+
+
 def poller_tabs():
-    """The tabs named poller, each with its panes, or None for the panes when they can't be listed.
+    """The tabs with the poller's name (tos-chief, or poller from an older tos), each with its panes, or None for
+    the panes when they can't be listed.
 
     The name alone doesn't say the poller runs there. A session ended by a reboot or Ctrl+q and attached to again
     keeps its tab names, not what ran in them: tos puts a shell in the poller's tab, with the poller's command typed
     but not run, and zellij a pane that waits for Enter."""
-    tabs = [t for t in list_tabs() if t["name"] == "poller"]
+    tabs = [t for t in list_tabs() if t["name"] in (POLLER_TAB, *OLD_POLLER_TABS)]
     panes = None
     if tabs:
         r = zj("list-panes", "-j", "-c", "-s", "-t")
@@ -1460,8 +1465,14 @@ def poller_tab():
     return next((t for t, panes in poller_tabs() if polling(panes)), None)
 
 
+def name_poller_tab(tab):
+    """A poller started by an older tos runs in a tab named poller: the tab gets today's name, the poller runs on."""
+    if tab["name"] != POLLER_TAB:
+        zj("rename-tab-by-id", str(tab["tab_id"]), POLLER_TAB)
+
+
 def retire_old_pollers(tabs):
-    """Tabs named poller that the poller doesn't run in (see poller_tabs), before a new one opens. One with nothing
+    """Tabs with the poller's name that the poller doesn't run in (see poller_tabs), before a new one opens. One with nothing
     running in it is closed. One with a shell in it, maybe the one start was typed in, stays open without
     the name; Enter on the poller's command typed there finds the new poller running, and stops."""
     for t, panes in tabs:
@@ -1481,7 +1492,9 @@ def cmd_start(a):
     old_mux, old_session = started()
     if old_mux and mux_program(old_mux):  # the poller may be running there, even if you're typing somewhere else
         use(Choice(old_mux, old_session, old_session == OWN_SESSION, "where start put it"))
-        if session_running() and poller_tab():
+        tab = session_running() and poller_tab()
+        if tab:
+            name_poller_tab(tab)
             move = ""
             if new.mux and (new.mux, new.session) != (old_mux, old_session):
                 move = f" To move it to {new.mux} session '{new.session}': {CHIEF} stop, then {CHIEF} start again."
@@ -1499,6 +1512,7 @@ def cmd_start(a):
         die(str(e))
     tabs = poller_tabs()
     if any(polling(panes) for _, panes in tabs):
+        name_poller_tab(next(t for t, panes in tabs if polling(panes)))
         print(f"poller is already running in {MUX} session '{SESSION}'")
     elif poller_running():
         die(f"a poller is already running, but not in a tab of {MUX} session '{SESSION}'. Stop it, then "
@@ -1506,7 +1520,7 @@ def cmd_start(a):
     else:
         retire_old_pollers(tabs)
         poll_args = (["--dry-run"] if a.dry_run else []) + (["--since", a.since] if a.since else [])
-        r = zj("new-tab", "-n", "poller", "-c", STATE_DIR, "--", *SELF, "poll", *poll_args)
+        r = zj("new-tab", "-n", POLLER_TAB, "-c", STATE_DIR, "--", *SELF, "poll", *poll_args)
         if r.returncode != 0:
             die(f"{MUX} new-tab failed: {r.stderr.strip()}")
         print(f"poller started in {MUX} session '{SESSION}' ({WHY})")

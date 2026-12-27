@@ -149,4 +149,5 @@ Numbers and commands are in the [finding](../findings/2026-12-27-prbot-into-term
 
 1. **zellij.** A command of `tos` that drives zellij is unusual. Keeping it costs nothing today; dropping it
    would simplify the script and its tests.
-2. **The tab named "poller".** It could become "chief". Left as it is.
+2. **The tab named "poller".** It could become "chief". Left as it is. *Changed later on 2026-12-27: the tab is now
+   named `tos-chief`; see [2026-12-27-poller-tab-named-tos-chief.md](2026-12-27-poller-tab-named-tos-chief.md).*

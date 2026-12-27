@@ -22,7 +22,7 @@ Plan: docs/plans/2026-12-27-chief-demo-gif.md.
 
     ┌ Xvfb (virtual display) ─────────────────────────┐  1 key presses    ┌───────────────────────┐
     │ Ghostty ── tos session "main"                   │ ◀─────────────── │ this script           │
-    │  tabs: shell · poller · rev-2 · iss-…           │                  │  └ stand-in GitHub    │
+    │  tabs: shell · tos-chief · rev-2 · iss-…        │                  │  └ stand-in GitHub    │
     │         └ tos chief poll ───────────────────────┼─ 2 searches ───▶ │    (a web server)     │
     └─────────────────────────────────────────────────┘                  └───────────────────────┘
           │ 3 frames (ffmpeg x11grab)                                          │ 4 captions, and the
@@ -376,9 +376,9 @@ def tour(d, issues, stand_in):
     d.caption("`tos chief start` puts its poller in a tab of its own", pause=0.4)
     d.type("tos chief start")
     d.key("Return", wait=0)
-    wait_until(lambda: tab_named(d, "poller"), "the poller's tab", 20)
-    if not (tab_named(d, "poller") or {}).get("active"):
-        go_to(d, "poller")
+    wait_until(lambda: tab_named(d, "tos-chief"), "the poller's tab", 20)
+    if not (tab_named(d, "tos-chief") or {}).get("active"):
+        go_to(d, "tos-chief")
     d.snap()
     time.sleep(1.6)
     d.caption("The poller asks GitHub which pull requests need you (every minute; here, every 3 seconds)", pause=2.6)
@@ -426,7 +426,7 @@ def tour(d, issues, stand_in):
     time.sleep(1.4)
 
     # 5. The poller finds it.
-    jump(d, "poller", "the poller's tab", pause=0.5)
+    jump(d, "tos-chief", "the poller's tab", pause=0.5)
     wait_until(lambda: any(t["name"].startswith("iss-") for t in tabs(d)), "the issue's tab", 40)
     issue_tab = next(t["name"] for t in tabs(d) if t["name"].startswith("iss-"))
     d.caption("New line: the poller found the issue, and opened a tab for it in the folder it names", pause=2.6)
@@ -446,8 +446,8 @@ def tour(d, issues, stand_in):
     d.key("x", wait=0.6)
     wait_until(lambda: not tab_named(d, issue_tab), "the issue's tab to close", 10)
     wait_until(lambda: sorted((issues / "done").glob("*.md")), "the issue to reach done/", 15)
-    if not (tab_named(d, "poller") or {}).get("active"):
-        jump(d, "poller", "the poller's tab", pause=0.5)
+    if not (tab_named(d, "tos-chief") or {}).get("active"):
+        jump(d, "tos-chief", "the poller's tab", pause=0.5)
     d.caption("New line: the tab is gone, so the issue moved to done/ and the next one in todo/ can start", pause=1.0)
     d.snap()  # before the end: the palette's frame must be one that was recorded
     time.sleep(3.6)

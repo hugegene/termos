@@ -496,7 +496,7 @@ class Issues(unittest.TestCase):
         os.makedirs(self.work)
         self.m = load(make_copy(self.tmp, {"MUX": "tos", "SESSION": "s", "ISSUES_DIR": self.queue}))
         self.m.ensure_issue_dirs()
-        self.tabs = [{"name": "poller"}]  # what the session lists; None when it can't be listed
+        self.tabs = [{"name": "tos-chief"}]  # what the session lists; None when it can't be listed
         self.opened, self.logged, self.notified = [], [], []
         self.m.tabs_or_none = lambda: self.tabs
         self.m.spawn_issue = self.spawn
@@ -524,7 +524,7 @@ class Issues(unittest.TestCase):
         self.m.issues_step(self.memo)
 
     def close_tabs(self):
-        self.tabs[:] = [{"name": "poller"}]
+        self.tabs[:] = [{"name": "tos-chief"}]
 
     def test_the_folders_and_the_guide_are_made_once(self):
         for state in ("todo", "doing", "done"):
@@ -1028,7 +1028,7 @@ class MuxSession:
                 poller_env = dict(v.decode().split("=", 1) for v in f.read().split(b"\0") if b"=" in v)
             self.assertEqual([k for k in pane_of(other) if k in poller_env], [])
         self.assertEqual(self.names()[0], "home")
-        self.assertIn("poller", self.names())
+        self.assertIn("tos-chief", self.names())
         self.assertIn("poller is already running", self.chief("start"))
 
         # 2. A review job opens rev-487 in the background: you stay on the tab you were on. (With nobody attached,
@@ -1064,6 +1064,7 @@ class MuxSession:
 
         # 5. stop closes the poller's tab, and says so when there's none.
         self.assertIn("poller stopped", self.chief("stop"))
+        self.assertNotIn("tos-chief", self.names())
         self.assertNotIn("poller", self.names())
         self.assertIn("poller not running", self.chief("stop"))
 
@@ -1123,9 +1124,10 @@ class MuxSession:
         out = self.chief("start", env=there)
         self.assertIn(f"poller is already running in {self.MUX} session '{self.session}'. "
                       f"To move it to {other} session '{self.session}'", out)
-        self.assertEqual(self.names().count("poller"), 1)
+        self.assertEqual(self.names().count("tos-chief"), 1)
         # 3. Every other command works where start put it, wherever it's typed.
         self.assertIn("poller stopped", self.chief("stop", env=there))
+        self.assertNotIn("tos-chief", self.names())
         self.assertNotIn("poller", self.names())
 
     def test_session_auto_joins_the_session_you_start_it_in(self):
@@ -1141,7 +1143,7 @@ class MuxSession:
         self.assertIn(f"poller started in {self.MUX} session '{user}' (you're in it)", out)
         self.assertNotIn("attach:", out)
         self.assertEqual(self.names(user)[:1], first)
-        self.assertIn("poller", self.names(user))
+        self.assertIn("tos-chief", self.names(user))
         self.assertNotIn("chief", self.listed())
         # 2. stop, typed outside any session, finds it there, and doesn't suggest ending your session.
         out = self.chief("stop")
@@ -1166,20 +1168,40 @@ class MuxSession:
         self.assertIn(f"poller started in {self.MUX} session 'chief' "
                       f"(outside any session, so chief's own; MUX={self.MUX} in chief.env)", out)
         self.assertIn(f"attach:  {self.MUX} attach chief", out)
-        self.assertEqual(self.names("chief")[:2], ["home", "poller"])
+        self.assertEqual(self.names("chief")[:2], ["home", "tos-chief"])
         # Again: it's running, so it's used, not started twice.
         self.assertIn(f"poller is already running in {self.MUX} session 'chief'", self.chief("start"))
         self.assertIn(f"kill-session chief", self.chief("stop"))
 
-    def test_a_tab_named_poller_isnt_enough(self):
+    def test_a_poller_in_a_tab_named_poller_is_found(self):
+        """Until tos 0.4.22 the tab was named poller. A poller an older tos started there is still found: start
+        starts no second one and gives the tab today's name, and stop closes it."""
+        m = self.m
+        self.chief("start")
+        self.assertTrue(wait_for(m.poller_running))
+        m.zj("rename-tab-by-id", str(m.poller_tab()["tab_id"]), "poller")
+        self.assertTrue(wait_for(lambda: "poller" in self.names()))
+        self.assertTrue(m.poller_tab())
+
+        self.assertIn("poller is already running", self.chief("start"))
+        self.assertTrue(wait_for(lambda: "poller" not in self.names()), self.names())
+        self.assertEqual(self.names().count("tos-chief"), 1)
+
+        m.zj("rename-tab-by-id", str(m.poller_tab()["tab_id"]), "poller")
+        self.assertTrue(wait_for(lambda: "poller" in self.names()))
+        self.assertIn("poller stopped", self.chief("stop"))
+        self.assertFalse(m.poller_running())
+        self.assertEqual(self.names(), ["home"])
+
+    def test_a_tab_named_tos_chief_isnt_enough(self):
         """A session attached to again after it ended keeps the poller tab's name, not the poller. start opens a new
         poller tab: an old one with nothing running in it is closed, and one with a shell keeps it, without the name."""
         m = self.m
         m.ensure_session()
         # A shell (what tos brings back), and a command that has exited (zellij keeps it with nothing running, like
         # the pane it brings back; tos closes that tab itself).
-        m.zj("new-tab", "-n", "poller", "-c", self.tmp)
-        m.zj("new-tab", "-n", "poller", "--", "sh", "-c", "exit 1")
+        m.zj("new-tab", "-n", "tos-chief", "-c", self.tmp)
+        m.zj("new-tab", "-n", "tos-chief", "--", "sh", "-c", "exit 1")
         shell_or_not = lambda: sorted(bool(any(m.running(p) for p in panes)) for _, panes in m.poller_tabs())
         self.assertTrue(wait_for(lambda: shell_or_not() == ([True] if self.MUX == "tos" else [False, True])),
                         m.poller_tabs())
@@ -1190,7 +1212,7 @@ class MuxSession:
         self.assertIn(f"poller started in {self.MUX} session '{self.session}'", out)
         self.assertIn("the old poller tab had a shell in it, not the poller: it stays open, without the name", out)
         self.assertEqual("closed the old poller tab" in out, self.MUX == "zellij", out)
-        self.assertEqual(self.names().count("poller"), 1)
+        self.assertEqual(self.names().count("tos-chief"), 1)
         self.assertEqual(len(self.names()), 3)  # home, the shell's tab, the poller's
         self.assertTrue(wait_for(m.poller_tab))
         self.assertTrue(wait_for(m.poller_running))
@@ -1248,14 +1270,14 @@ class Tos(MuxSession, unittest.TestCase):
         self.assertIn(f"poller started in tos session '{self.session}'", out)
         self.assertIn("it stays open, without the name", out)
         self.assertTrue(wait_for(m.poller_running))
-        self.assertEqual(self.names().count("poller"), 1)
+        self.assertEqual(self.names().count("tos-chief"), 1)
 
         screen = lambda: self.run_mux("-s", self.session, "action", "dump-screen", "-p", str(old)).stdout
         typed = lambda: f"{self.root}/chief.py poll" in screen().replace("\n", "")  # typed, not run
         self.assertTrue(wait_for(typed), screen())
         m.zj("write-chars", "-p", str(old), "\r")
         self.assertTrue(wait_for(lambda: "the poller is already running" in screen()), screen())
-        self.assertEqual(self.names().count("poller"), 1)
+        self.assertEqual(self.names().count("tos-chief"), 1)
 
 
 class Zellij(MuxSession, unittest.TestCase):
