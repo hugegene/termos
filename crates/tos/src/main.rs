@@ -233,7 +233,8 @@ enum Cmd {
     #[command(disable_help_flag = true, after_long_help = AGENT_HELP)]
     Gemini(AgentArgs),
     /// Hand work to Claude tabs: its poller opens one for each pull request that needs you, and for each issue in
-    /// your queue of tasks, one at a time (it was prbot). A Python script inside tos; needs Python 3.9 or newer
+    /// your queue of tasks, one at a time in each repository (it was prbot). A Python script inside tos; needs
+    /// Python 3.9 or newer
     #[command(disable_help_flag = true, after_long_help = CHIEF_HELP)]
     Chief(ChiefArgs),
     /// What an agent's hook runs after a tool call, with the call as JSON on stdin: shows the .md files it wrote

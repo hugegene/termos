@@ -10,6 +10,10 @@ not released yet · **Date:** 2026-12-27 · **Code changes:** in `crates/tos/chi
 `crates/tos/chief/chief.py`, the commands are `tos chief …`, and the setting goes in
 `~/.config/termos/chief.env`. What the queue does is unchanged.
 
+**Changed 2026-12-27, later again:** "one issue at a time" became "one issue at a time in each repository":
+issues for different `repo:` folders are solved at the same time. See
+[the plan for that](2026-12-27-one-issue-per-repository.md). The text below is as it was written.
+
 **Changed 2026-12-27, after it was turned on:** an issue file can name the issues it depends on, on a
 `depends:` line beside `repo:`, and the poller solves those first. That is a plan of its own:
 [an issue names the issues it depends on](2026-12-27-issue-dependencies.md). Where this plan says the poller

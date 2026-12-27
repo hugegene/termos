@@ -182,7 +182,8 @@ Your repo squash-merges, so chief checks that a PR merged on GitHub; git alone c
 
 ## The issue queue
 
-chief can also work through your own list of tasks, one at a time. It is off until you set `ISSUES_DIR` in
+chief can also work through your own list of tasks: at the same time for different folders, one at a time for
+the same folder. It is off until you set `ISSUES_DIR` in
 `chief.env` to a folder, such as `~/tos-issues`.
 
 An issue is one Markdown file, and the folder it is in is its state:
@@ -190,8 +191,8 @@ An issue is one Markdown file, and the folder it is in is its state:
 ```
 ~/tos-issues/
   CLAUDE.md   how to write an issue, for the Claude you start in this folder
-  todo/       waiting; the first file by name is next, after the issues it depends on
-  doing/      being solved in a tab of its own; at most one file
+  todo/       waiting; the first file by name for a folder is next, after the issues it depends on
+  doing/      being solved, each in a tab of its own; at most one file for each folder
   done/       its tab was closed
 ```
 
@@ -237,7 +238,7 @@ export button does nothing". That Claude reads the folder's `CLAUDE.md` and writ
 4. When Claude has finished its first pass, the tab becomes `* iss-widgets-export-button` and you get a
    notification. You look, ask for more, and when you're satisfied you close the tab: say "close the tab", or
    close it yourself.
-5. The poller sees that the tab is gone, moves the file to `done/`, and starts the next file in `todo/`.
+5. The poller sees that the tab is gone, moves the file to `done/`, and starts the next file in `todo/` for that folder.
 
 **One issue needs another.** An issue names the issues that must be solved before it on a `depends:` line under
 `repo:`, as whole file names, separated by commas when there are several:
@@ -294,18 +295,58 @@ The poller, a plain script, reads that line; no Claude decides the order. Say `t
 - `tos chief ls` shows `(after <file>)` beside an issue that waits for another, and `(skipped: <reason>)` beside
   one that can't start.
 
-**One at a time.** While a file is in `doing/`, nothing else starts, however many wait in `todo/`. Issue tabs
-don't count toward `MAX_JOBS`: PR tabs open beside them as before.
+**One at a time in each folder.** Issues for different folders are solved at the same time, each in a tab of
+its own. Two issues for the same folder never are: the second stays in `todo/` until the first one's tab closes.
+Say `todo/` holds these three files:
 
-**The order** is by file name, and names start with the date and time, so the oldest goes first, after the
-issues it depends on. To put one first, rename it so that it sorts first, for example with `0-` in front.
+```
+2026-12-27-1600-termos-fix-the-help-text.md      repo: ~/termos
+2026-12-27-1601-claude-plugins-add-a-logo.md     repo: ~/claude-plugins
+2026-12-27-1602-termos-rename-a-command.md       repo: ~/termos
+```
+
+```
+ ┌──────────────────┐ 1. opens, in one look   ┌───────────────────────────────────────────────┐
+ │ poller tab:      │ ──────────────────────▶ │ tab iss-termos-fix-the-help-text (~/termos)   │
+ │ tos chief poll   │ 2. sees it is closed    │                                               │
+ │                  │ ◀────────────────────── └───────────────────────────────────────────────┘
+ │                  │ 1. opens, in one look   ┌───────────────────────────────────────────────┐
+ │                  │ ──────────────────────▶ │ tab iss-claude-plugins-add-a-logo             │
+ │                  │                         │ (~/claude-plugins)                            │
+ │                  │                         └───────────────────────────────────────────────┘
+ │                  │ 3. opens                ┌───────────────────────────────────────────────┐
+ │                  │ ──────────────────────▶ │ tab iss-termos-rename-a-command (~/termos)    │
+ └──────────────────┘                         └───────────────────────────────────────────────┘
+```
+
+1. The poller opens a tab for the help-text issue (`~/termos`) and one for the logo issue (`~/claude-plugins`).
+   The rename issue stays in `todo/`: an issue for `~/termos` is being solved. `tos chief ls` shows it with
+   `(after 2026-12-27-1600-termos-fix-the-help-text.md)`.
+2. You close the help-text issue's tab. Its file goes to `done/`.
+3. The rename issue starts, whether or not the logo issue's tab is still open.
+
+- **The same folder** is the same `repo:` line once `~`, `..` and symbolic links are resolved: `~/termos` and
+  `/home/you/termos` are one folder. Two different folders count as two, even inside one git repository, so
+  two worktrees of a repository can have an issue each.
+- **There is no limit** on how many folders have an issue being solved at once.
+- **An issue that waits for its `depends:` issue keeps its folder's place:** a later issue for the same folder
+  doesn't go in front of it.
+- **Two issues with the same tab name** (`iss-` and the first 24 characters of the file's name after its date)
+  are never open together either, whatever their folders: the tab's name is how the poller knows an issue is
+  still being solved.
+- Issue tabs don't count toward `MAX_JOBS`: PR tabs open beside them as before.
+
+**The order** within a folder is by file name, and names start with the date and time, so the oldest goes
+first, after the issues it depends on. To put one first, rename it so that it sorts first, for example with `0-` in front.
 
 | The poller sees | It does |
 |---|---|
-| a file in `todo/`, nothing in `doing/` | moves the first file to `doing/` and opens its tab |
+| a file in `todo/`, and no file in `doing/` for its folder | moves it to `doing/` and opens its tab, if it is the first in `todo/` for that folder |
+| … but a file for its folder is in `doing/` | leaves it in `todo/` until that file's tab closes |
 | … but that file changed less than 3 seconds ago | waits: it may still be being written |
 | … but it has no `repo:` line, or that folder doesn't exist | leaves it in `todo/`, tells you once, and takes the next file |
 | … but its `depends:` line names a file in `todo/` | starts that file instead, if it can start |
+| … but its `depends:` line names a file in `doing/` | leaves it in `todo/` until that file is in `done/` |
 | … but its `depends:` line names a file that can't be solved (see above) | leaves it in `todo/`, tells you once, and takes the next file |
 | a file in `doing/`, and its tab open | nothing |
 | a file in `doing/`, and its tab gone | moves it to `done/` |
@@ -317,14 +358,15 @@ issues it depends on. To put one first, rename it so that it sorts first, for ex
 - **The session ending isn't "done".** `Ctrl+q`, or the machine restarting, leaves the file in `doing/` with no
   tab. The next poller moves it back to `todo/` and starts it again. The new Claude has the file, with any
   `## Result` the last one wrote, and the repository as the last one left it, but not the conversation.
-- **To cancel a waiting issue,** delete its file from `todo/`. To stop the one being solved, close its tab, then
+- **To cancel a waiting issue,** delete its file from `todo/`. To stop one that is being solved, close its tab, then
   move the file out of `done/` if you don't want it there.
 - **GitHub isn't involved.** The queue keeps moving while GitHub can't be reached, and works with `REPO_DIRS`
   empty: `repo:` is any folder, a git repository or not.
 - **The docs pane works in an issue's tab,** as in any `tos claude`: a Markdown file that Claude writes in the
   folder it works in opens beside it. The issue's own file is outside that folder, so it doesn't. With
   `MUX=zellij` the tab starts plain `claude`.
-- `tos chief ls` lists the issue being solved and the ones waiting. `tos chief check` shows the folder and its
+- `tos chief ls` lists the issues being solved and the ones waiting, with `(after <file>)` beside one that waits
+  for another. `tos chief check` shows the folder and its
   counts.
 
 The first message is `MESSAGE_ISSUE` (see below); `{file}` is the issue's file and `{title}` its heading.

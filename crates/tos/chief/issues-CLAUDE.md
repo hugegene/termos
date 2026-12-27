@@ -3,12 +3,15 @@
 This folder is the issue queue of `tos chief`. Each issue is one Markdown file, and the folder a file is in is
 its state:
 
-- `todo/`: waiting. The first file by name is solved next, after the issues its `depends:` line names.
-- `doing/`: being solved now, by another Claude in a tab of its own. At most one file.
+- `todo/`: waiting. The first file by name for a repository is solved next, after the issues its `depends:`
+  line names.
+- `doing/`: being solved now, by another Claude in a tab of its own. At most one file for each
+  repository (the folder on the file's `repo:` line).
 - `done/`: its tab was closed. The file ends with a `## Result` section saying what was changed, if the Claude
   that solved it got that far.
 
-`tos chief`'s poller moves the files. It starts the next issue when `doing/` is empty.
+`tos chief`'s poller moves the files. Issues for different repositories are solved at the same
+time. An issue starts when no other issue for its repository is in `doing/`.
 
 ## When I describe a task
 

@@ -63,8 +63,8 @@ This applies to answers in chat and to everything in `docs/`.
   - `crates/tos`: client, server, finder UI and CLI
   - `crates/finder-core`: listing, file types, preview data
   - `crates/tos/chief`: `tos chief`, a Python script that opens a Claude tab for each pull request that needs
-    you, and for each issue in its queue (Markdown files in a folder), one at a time. It was prbot, a repo of
-    its own, until 2026-12-27. `crates/tos/src/chief.rs` puts `chief.py`, `config.example.env` and
+    you, and for each issue in its queue (Markdown files in a folder), one at a time in each repository. It was
+    prbot, a repo of its own, until 2026-12-27. `crates/tos/src/chief.rs` puts `chief.py`, `config.example.env` and
     `issues-CLAUDE.md` (the guide the poller copies to the issue queue's folder) inside the program, writes
     them to the data folder and runs the script with `python3`.
     Guide: `docs/chief.md`. Plans: [docs/plans/2026-12-27-chief-in-termos.md](docs/plans/2026-12-27-chief-in-termos.md),

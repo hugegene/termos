@@ -436,7 +436,7 @@ def tour(d, issues, stand_in):
     jump(d, issue_tab, "the issue's tab")
     claude_works(d, first_pass_done(d, issue_tab), "the issue",
                  "Another Claude, in ~/widgets, solves the issue and writes the result into its file")
-    d.caption("Solved. One issue at a time: the next one waits until you close this tab", pause=1.0)
+    d.caption("Solved. The next issue for this folder waits until you close this tab", pause=1.0)
     d.snap()
     time.sleep(2.6)
 

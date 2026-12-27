@@ -772,6 +772,101 @@ class Issues(unittest.TestCase):
         self.assertEqual(self.started(), ["2-b.md"])
         self.assertTrue(os.path.exists(dep.replace("todo", "doing")))
 
+    def repo(self, name):
+        """Another folder for issues to name, beside self.work."""
+        path = os.path.join(self.tmp, name)
+        os.makedirs(path, exist_ok=True)
+        return path
+
+    def for_repo(self, folder, *depends):
+        return f"---\nrepo: {folder}\n" + (f"depends: {', '.join(depends)}\n" if depends else "") + "---\n# Fix it\n"
+
+    def close_tab(self, name):
+        self.tabs[:] = [t for t in self.tabs if t["name"] != name]
+
+    def test_issues_for_different_repositories_are_solved_at_the_same_time(self):
+        """The issue's own example: two issues for termos, and one for claude-plugins between them."""
+        termos, plugins = self.repo("termos"), self.repo("claude-plugins")
+        help_text, logo, rename = ("2026-12-27-1600-termos-fix-the-help-text.md",
+                                   "2026-12-27-1601-claude-plugins-add-a-logo.md",
+                                   "2026-12-27-1602-termos-rename-a-command.md")
+        self.issue(help_text, self.for_repo(termos))
+        self.issue(logo, self.for_repo(plugins))
+        self.issue(rename, self.for_repo(termos))
+        self.step()
+        self.assertEqual((self.files("todo"), self.files("doing")), ([rename], [help_text, logo]))
+        self.step()
+        self.assertEqual(self.started(), [help_text, logo])
+        # The help-text issue's tab closes, the logo issue's stays open: the rename issue starts.
+        self.close_tab("iss-termos-fix-the-help-text")
+        self.step()
+        self.assertEqual((self.files("todo"), self.files("doing"), self.files("done")),
+                         ([], [logo, rename], [help_text]))
+        self.assertEqual(self.notified, ["tos chief: started issue - Fix it"] * 3)  # waiting is not reported
+
+    def test_the_same_folder_written_another_way_is_the_same_repository(self):
+        termos = self.repo("termos")
+        os.symlink(termos, os.path.join(self.tmp, "link"))
+        self.issue("1-a.md", self.for_repo(termos))
+        self.issue("2-b.md", self.for_repo(os.path.join(self.tmp, "link")))
+        self.issue("3-c.md", self.for_repo(termos + os.sep + "." + os.sep))
+        self.step()
+        self.assertEqual(self.started(), ["1-a.md"])
+
+    def test_an_issue_being_solved_when_the_poller_starts_holds_its_repository(self):
+        termos, plugins = self.repo("termos"), self.repo("claude-plugins")
+        self.issue("1-a.md", self.for_repo(termos), state="doing")
+        self.tabs.append({"name": "iss-a"})
+        self.issue("2-b.md", self.for_repo(termos))
+        self.issue("3-c.md", self.for_repo(plugins))
+        self.step()
+        self.assertEqual((self.files("todo"), self.files("doing")), (["2-b.md"], ["1-a.md", "3-c.md"]))
+
+    def test_an_issue_waits_for_a_dependency_being_solved_in_another_repository(self):
+        """The button (termos) needs the endpoint (plugins). While it waits it keeps termos's place, so the later
+        termos issue doesn't go in front of it, and nothing is reported as skipped."""
+        termos, plugins, other = self.repo("termos"), self.repo("claude-plugins"), self.repo("other")
+        self.issue("1-button.md", self.for_repo(termos, "2-endpoint.md"))
+        self.issue("2-endpoint.md", self.for_repo(plugins))
+        self.issue("3-later.md", self.for_repo(termos))
+        self.issue("4-other.md", self.for_repo(other))
+        self.step()
+        self.step()
+        self.assertEqual(self.started(), ["2-endpoint.md", "4-other.md"])
+        self.assertFalse([line for line in self.logged if "skipped" in line], self.logged)
+        with open(os.path.join(self.queue, "doing", "2-endpoint.md"), "a") as f:
+            f.write("\n## Result\n\nDone.\n")
+        self.close_tab("iss-endpoint")
+        self.step()
+        self.assertEqual((self.files("todo"), self.started()[2:]), (["3-later.md"], ["1-button.md"]))
+
+    def test_two_issues_with_the_same_tab_name_are_not_open_together(self):
+        termos, plugins = self.repo("termos"), self.repo("claude-plugins")
+        self.issue("2026-01-01-0900-fix-the-export-button-in-the-toolbar.md", self.for_repo(termos))
+        self.issue("2026-01-02-0900-fix-the-export-button-in-the-menu.md", self.for_repo(plugins))
+        self.assertEqual(len({self.m.issue_tab_name(os.path.join(self.queue, "todo", n)) for n in self.files("todo")}), 1)
+        self.step()
+        self.assertEqual(len(self.opened), 1)
+        self.close_tabs()
+        self.step()
+        self.assertEqual((len(self.opened), len(self.files("done"))), (2, 1))
+
+    def test_ls_says_which_issue_a_repository_waits_for(self):
+        import contextlib
+        import io
+        termos, plugins = self.repo("termos"), self.repo("claude-plugins")
+        self.issue("1-a.md", self.for_repo(termos), state="doing")
+        self.issue("2-b.md", self.for_repo(termos))
+        self.issue("3-c.md", self.for_repo(plugins))
+        self.issue("4-d.md", self.for_repo(plugins))
+        self.m.chief_tabs = lambda: []
+        self.m.list_tabs = lambda: []
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.m.cmd_ls(None)
+        lines = [line.split(None, 2)[2] for line in out.getvalue().splitlines() if line.startswith(("  todo", "  doing"))]
+        self.assertEqual(lines, ["Fix it", "Fix it (after 1-a.md)", "Fix it", "Fix it (after 3-c.md)"])
+
     def test_ls_says_what_an_issue_waits_for(self):
         import contextlib
         import io

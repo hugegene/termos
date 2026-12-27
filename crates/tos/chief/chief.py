@@ -9,10 +9,12 @@
 Claude starts in your own clone (REPO_DIRS), so it uses the repo's CLAUDE.md and skills.
 Each first message tells Claude to wait for you before posting or pushing.
 
-With ISSUES_DIR set, it also works through a queue of issues, one at a time: Markdown files you put in that
-folder's todo/, each naming the folder Claude should start in, and the issues to solve before it, if any.
+With ISSUES_DIR set, it also works through a queue of issues: Markdown files you put in that folder's todo/,
+each naming the folder Claude should start in, and the issues to solve before it, if any. Issues for different
+folders are solved at the same time, and issues for the same folder one at a time.
 
-  iss-NAME  the first issue in todo/, once no other is open -> "Solve the issue in FILE."
+  iss-NAME  the first issue in todo/ for its folder, once no other for that folder is open
+                                                     -> "Solve the issue in FILE."
 
 Commands:
   init [--from FOLDER]                       write your settings file if there's none; --from: bring prbot's over
@@ -770,9 +772,11 @@ def launch_pending(state):
 # ---------------------------------------------------------------- the issue queue
 
 # Issues are Markdown files in ISSUES_DIR, one each. The folder a file is in is its state: todo/ (waiting, first
-# name first), doing/ (being solved in a tab of its own, at most one) and done/ (its tab closed). The poller moves
-# the files, and starts the next issue only when doing/ is empty. Plan: docs/plans/2026-12-27-issue-queue.md.
+# name first), doing/ (being solved in a tab of its own) and done/ (its tab closed). The poller moves the files.
+# Plan: docs/plans/2026-12-27-issue-queue.md.
 # A file's `depends:` line names the issues to solve before it: docs/plans/2026-12-27-issue-dependencies.md.
+# Issues for different folders (`repo:`) are solved at the same time, and doing/ never holds two for the same
+# folder: docs/plans/2026-12-27-one-issue-per-repository.md.
 ISSUE_TAB_RE = re.compile(r"^(?:[*✓] )?(iss-[\w.-]+)$")  # "* " = Claude has finished its first pass, "✓ " = closing
 ISSUE_SETTLE_SECS = 3  # a file changed more recently than this may still be being written
 
@@ -888,7 +892,8 @@ class IssueSettling(Exception):
 def next_issue(path, settle=True, trail=()):
     """The issue to start so that the issue in todo at `path` gets solved: `path` itself, or the first issue it
     depends on, by its `depends:` line, that is still in todo (and so on, through that issue's own line).
-    A dependency is fulfilled once its file is in done with a "## Result" section.
+    A dependency is fulfilled once its file is in done with a "## Result" section. One that is being solved is
+    returned as it is, a file in doing: there is nothing to start, only its tab to wait for.
 
     Raises ChiefError, saying why, when `path` can't start: its own top is wrong, or something it depends on can't
     be solved. Raises IssueSettling when a file on the way changed less than ISSUE_SETTLE_SECS ago (`settle`).
@@ -912,7 +917,7 @@ def next_issue(path, settle=True, trail=()):
             except ChiefError as e:
                 raise ChiefError(f"it depends on {name}, which can't start: {e}") from None
         elif state == "doing":
-            raise ChiefError(f"it depends on {name}, which is being solved")  # only seen by `ls`
+            return dep
         else:
             raise ChiefError(f"it depends on {name}, which is in neither todo/ nor done/")
     return path
@@ -953,9 +958,52 @@ def spawn_issue(path):
     open_tab(issue_tab_name(path), folder, [*SELF, "run-issue", path])
 
 
+def issue_plan(settle=True):
+    """What to do with each issue in todo, in name order: a list of (the file, what, more).
+
+      "start"  `more` is the issue to open a tab for: the file itself, or first an issue it depends on
+      "wait"   `more` is the issue it waits for: one being solved, or one earlier in this list
+      "skip"   `more` is why it can't start (see next_issue)
+
+    An issue waits while another for the same folder (its `repo:`) is being solved or is about to start, so no
+    two issues for one folder are solved at the same time. An issue that waits keeps its folder's place: a later
+    issue for that folder waits for it, so the order within a folder is the order of the names. It also waits for
+    an issue with the same tab name, since the tab's name is how the poller knows an issue is still being solved.
+    The list stops at a file changed less than ISSUE_SETTLE_SECS ago (`settle`), to keep the order."""
+    doing_dir = os.path.join(issues_dir(), "doing")
+    held, tabs = {}, {}  # a folder, or a tab name -> the issue that has it
+    for path in issue_files("doing"):
+        tabs[issue_tab_name(path)] = path
+        with contextlib.suppress(ChiefError, OSError):
+            held[os.path.realpath(read_issue(path)[0])] = path
+    plan = []
+    for first in issue_files("todo"):
+        try:
+            path = next_issue(first, settle)  # `first`, or what it depends on
+            folder, own = os.path.realpath(read_issue(path)[0]), os.path.realpath(read_issue(first)[0])
+        except IssueSettling:
+            break  # maybe still being written: look again next time
+        except OSError:
+            continue  # gone since it was listed
+        except ChiefError as e:
+            plan.append((first, "skip", str(e)))
+            continue
+        if os.path.dirname(path) == doing_dir:
+            holder = path
+        else:
+            holder = held.get(folder) or tabs.get(issue_tab_name(path))
+        if holder:
+            plan.append((first, "wait", holder))
+        else:
+            plan.append((first, "start", path))
+            held[folder] = tabs[issue_tab_name(path)] = path
+        held.setdefault(own, first)
+    return plan
+
+
 def issues_step(memo, dry_run=False):
-    """One look at the issue queue: an issue whose tab has closed goes to done, and when nothing is being solved,
-    the first issue in todo starts, after the issues its `depends:` line names (see next_issue).
+    """One look at the issue queue: an issue whose tab has closed goes to done, and each issue in todo that can
+    start does: the first for its folder, after the issues its `depends:` line names (see issue_plan).
 
     `memo` is the poller's memory, and is never saved. "seen" holds the issues in doing whose tab this poller has
     seen open; "said" holds what it has already reported about a file in todo, so each thing is said once.
@@ -983,31 +1031,34 @@ def issues_step(memo, dry_run=False):
             else:
                 move_issue(path, "todo")
                 log(f"issue {label}: in doing with no tab (was it interrupted?); back in todo")
-        if issue_files("doing"):
-            return
-    for first in issue_files("todo"):
-        try:
-            changed = os.path.getmtime(first)
-            path = next_issue(first)  # `first`, or what it depends on
-            folder, title = read_issue(path)
-        except IssueSettling:
-            return  # maybe still being written: look again next time, and keep the order
-        except OSError:
-            continue  # gone since it was listed
-        except ChiefError as e:
-            label = os.path.basename(first)
-            if said.get(first) != ("skipped", changed, str(e)):  # again only once the file or the reason has changed
-                said[first] = ("skipped", changed, str(e))
-                log(f"issue {label} skipped: {e}")
-                notify(f"tos chief: can't start issue {label}", str(e))
+    for first, what, more in issue_plan():
+        if what == "wait":
             continue
-        label = os.path.basename(path)
+        if what == "skip":
+            try:
+                changed = os.path.getmtime(first)
+            except OSError:
+                continue
+            label = os.path.basename(first)
+            if said.get(first) != ("skipped", changed, more):  # again only once the file or the reason has changed
+                said[first] = ("skipped", changed, more)
+                log(f"issue {label} skipped: {more}")
+                notify(f"tos chief: can't start issue {label}", more)
+            continue
+        path, label = more, os.path.basename(more)
+        try:
+            folder, title = read_issue(path)
+        except (ChiefError, OSError):
+            continue  # changed since the plan was made: the next look says why
         if dry_run:
             if said.get(path) != "dry-run":
                 said[path] = "dry-run"
                 log(f"[dry-run] would open {issue_tab_name(path)}: {title} (in {folder})")
-            return
-        doing_path = move_issue(path, "doing")
+            continue
+        try:
+            doing_path = move_issue(path, "doing")
+        except OSError:
+            continue  # gone since it was listed
         try:
             spawn_issue(doing_path)
         except Exception as e:
@@ -1022,7 +1073,6 @@ def issues_step(memo, dry_run=False):
         log(f"opened tab {issue_tab_name(doing_path)}: {title}"
             + (f" (first, because {os.path.basename(first)} depends on it)" if path != first else ""))
         notify(f"tos chief: started issue - {title}", folder)
-        return
 
 
 # ---------------------------------------------------------------- Claude settings
@@ -1616,15 +1666,14 @@ def cmd_ls(a):
         print(f"  {name}")
     if issues_dir():
         print(f"issues in {issues_dir()}:")
-        rows = [(p, "doing") for p in issue_files("doing")] + [(p, "todo") for p in issue_files("todo")]
-        for p, state in rows:
-            title, why = os.path.basename(p), ""
-            try:
+        rows = [(p, "doing", "") for p in issue_files("doing")]
+        for p, what, more in issue_plan(settle=False):
+            rows.append((p, "todo", f" (skipped: {more})" if what == "skip" else
+                         f" (after {os.path.basename(more)})" if more != p else ""))
+        for p, state, why in rows:
+            title = os.path.basename(p)
+            with contextlib.suppress(ChiefError, OSError):
                 title = read_issue(p)[1]
-                first = next_issue(p, settle=False) if state == "todo" else p
-                why = f" (after {os.path.basename(first)})" if first != p else ""
-            except (ChiefError, OSError) as e:
-                why = f" (skipped: {e})"
             print(f"  {state:<6} {issue_tab_name(p):<28} {title[:50]}{why}")
         print(f"  done   {len(issue_files('done'))}")
     if os.path.exists(STATE_FILE):

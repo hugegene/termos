@@ -73,8 +73,8 @@ tab of its own, watches two things, and opens a Claude tab for each piece of wor
   review, reviewers commented on your own pull request, or you were mentioned. Claude starts in your clone of the
   repository, and waits for you before posting or pushing.
 - **A folder of issues, every 5 seconds:** one Markdown file for each task, written by you or by Claude, naming
-  the folder to work in, and the issues to solve before it, if any. They are solved one at a time: the next one
-  starts when you close the tab.
+  the folder to work in, and the issues to solve before it, if any. Issues for different folders are solved at
+  the same time, and issues for the same folder one at a time: the next one starts when you close the tab.
 
 [![tos chief start opens the poller's tab, where its log shows; a review is requested on pull request 2 and the poller opens the tab rev-2, where Claude reviews it and waits before posting; a Claude started in ~/tos-issues is told a task and writes it down as an issue file, shown beside it; the poller's log shows it opening a tab for the issue, where another Claude solves it; closing that tab moves the issue to done](docs/images/chief-demo.gif)](docs/chief.md)
 
