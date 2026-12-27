@@ -200,7 +200,8 @@ On Linux it needs glibc 2.34 or newer: Ubuntu 22.04+, Debian 12+, RHEL 9+, Fedor
     if [ "$upgrade" = yes ] && [ "${previous%/tos}" != "$dest" ] && [ "${TOS_FROM_UPDATE:-0}" != 1 ] &&
         command -v pgrep >/dev/null 2>&1 && pgrep -x tos >/dev/null 2>&1; then
         say "tos sessions from before are still running the old version. To move them to this one:
-    detach (Ctrl+O d), end them with \`tos kill-all -y\`, then attach again, which restores their tabs and panes"
+    run \`tos restart\` in a pane of each, or \`tos restart --all\`. It ends the session and brings it back
+    in the same terminal, with its tabs and panes restored"
     fi
 }
 

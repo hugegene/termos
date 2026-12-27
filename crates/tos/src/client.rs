@@ -5,6 +5,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::mpsc;
 use std::thread;
@@ -258,6 +259,160 @@ fn wait_until_ended(session: &str) {
     while sock.exists() && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(10));
     }
+}
+
+/// How long a session's server gets to end, and a new one to appear.
+const RESTART_WAIT: Duration = Duration::from_secs(10);
+/// How long the terminals attached to a session get to start it again before `tos restart` does.
+const CLIENTS_FIRST: Duration = Duration::from_secs(3);
+/// A restart file older than this is left over from a restart that stopped half-way.
+const RESTART_FILE_AGE: Duration = Duration::from_secs(30);
+
+/// What `tos restart` leaves beside a session's socket for the terminals attached to it
+/// (docs/plans/2026-12-27-restart-session-from-inside.md). It is a file, not a message, so that it also
+/// reaches a client whose server speaks another version of the protocol.
+#[derive(Debug, PartialEq, Eq)]
+struct RestartNote {
+    /// The process of the server that is ending.
+    old_server: i32,
+    /// The `tos` to attach again with: the one `tos restart` was.
+    program: PathBuf,
+    /// Run the restored commands instead of typing them.
+    run_commands: bool,
+}
+
+impl RestartNote {
+    fn text(&self) -> String {
+        let commands = if self.run_commands { "run" } else { "type" };
+        format!("{}\n{}\n{commands}\n", self.old_server, self.program.display())
+    }
+
+    fn parse(text: &str) -> Option<RestartNote> {
+        let mut lines = text.lines();
+        let old_server = lines.next()?.parse().ok()?;
+        let program = PathBuf::from(lines.next().filter(|l| !l.is_empty())?);
+        Some(RestartNote { old_server, program, run_commands: lines.next()? == "run" })
+    }
+
+    /// The note for `session`, if `tos restart` is restarting it now.
+    fn read(session: &str) -> Option<RestartNote> {
+        let path = paths::restart_path(session);
+        let age = fs::metadata(&path).ok()?.modified().ok()?.elapsed().unwrap_or_default();
+        if age > RESTART_FILE_AGE {
+            return None;
+        }
+        RestartNote::parse(&fs::read_to_string(path).ok()?)
+    }
+}
+
+/// The process of the session's server, if it answers.
+fn server_pid(session: &str) -> Option<rustix::process::Pid> {
+    crate::os::peer_cred(&connect(session).ok()?).ok().map(|peer| peer.pid)
+}
+
+/// Waits (up to `RESTART_WAIT`) until the session's old server has removed its socket, the last thing it does,
+/// or another server already answers. A server started before that would lose its socket to the old one. The
+/// process itself is no guide: once ended it stays listed until the client that started it has gone too.
+fn wait_until_gone(session: &str, old_server: i32) {
+    let sock = paths::socket_path(session);
+    let deadline = Instant::now() + RESTART_WAIT;
+    let is_old = || server_pid(session).is_none_or(|pid| pid.as_raw_nonzero().get() == old_server);
+    while sock.exists() && is_old() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// `tos restart`: ends sessions and starts them again from this `tos`, so that a session moves to a newly
+/// installed version. The terminals attached to a session come back to it by themselves.
+pub fn restart_sessions(names: &[String], run_commands: bool, yes: bool) -> anyhow::Result<()> {
+    if names.is_empty() {
+        println!("no running sessions");
+        return Ok(());
+    }
+    if let Some(name) = names.iter().find(|n| connect(n).is_err()) {
+        bail!("session '{name}' isn't running; `tos attach {name}` starts it");
+    }
+    let question = format!("End {} and every program in it, then start it again?", names.join(", "));
+    if !yes && !confirm(&question)? {
+        return Ok(());
+    }
+    let current = env::var("TOS_SESSION").ok();
+    let mut failed = 0;
+    for name in names.iter().filter(|n| Some(*n) != current.as_ref()) {
+        match restart_session(name, run_commands) {
+            Ok(()) => println!("restarted session '{name}'"),
+            Err(e) => {
+                eprintln!("tos: {name}: {e:#}");
+                failed += 1;
+            }
+        }
+    }
+    if failed > 0 {
+        bail!("{failed} of {} sessions didn't restart", names.len());
+    }
+    let Some(name) = names.iter().find(|n| Some(*n) == current.as_ref()) else { return Ok(()) };
+    // The session we are in: ending it ends this command, so a helper in a process session of its own does the
+    // work. We are gone before it finishes, unless it fails early.
+    let exe = paths::program();
+    let mut cmd = std::process::Command::new(&exe);
+    cmd.arg("__restart").arg(name);
+    if run_commands {
+        cmd.arg("--run-commands");
+    }
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    unsafe {
+        cmd.pre_exec(|| rustix::process::setsid().map(drop).map_err(io::Error::from));
+    }
+    let out = cmd.output().with_context(|| format!("starting {}", exe.display()))?;
+    if !out.status.success() {
+        bail!("{}", String::from_utf8_lossy(&out.stderr).trim().trim_start_matches("tos: ").to_owned());
+    }
+    Ok(())
+}
+
+/// Ends a running session and starts it again from this program's file. The note it leaves makes each terminal
+/// attached to the session attach again, with this program too. They get to start the server first: their
+/// environment is the outer terminal's, where ours may be a pane's, and two starts at once could collide.
+pub fn restart_session(session: &str, run_commands: bool) -> anyhow::Result<()> {
+    let old = server_pid(session).with_context(|| format!("session '{session}' isn't running"))?;
+    let old = old.as_raw_nonzero().get();
+    let note = RestartNote { old_server: old, program: paths::program(), run_commands };
+    let path = paths::restart_path(session);
+    fs::write(&path, note.text()).with_context(|| format!("writing {}", path.display()))?;
+    // "2 tabs, 1 attached". A server that doesn't answer this (another protocol) may have terminals attached.
+    let nobody = command(session, Command::Info).is_ok_and(|info| info.ends_with(", 0 attached"));
+    let result = kill_session(session, false).and_then(|()| {
+        wait_until_gone(session, old);
+        if !nobody {
+            let deadline = Instant::now() + CLIENTS_FIRST;
+            while connect(session).is_err() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(20));
+            }
+        }
+        ensure_server(session, run_commands)?;
+        // A restored session already has tabs.
+        command(session, Command::EnsureTab).map(drop)
+    });
+    // The attached terminals read the note the moment the old server went; this is well after.
+    thread::sleep(Duration::from_millis(500));
+    let _ = fs::remove_file(&path);
+    result
+}
+
+/// After a session ended under an attached terminal: if `tos restart` is restarting it, becomes
+/// `<its tos> attach <session>` once the old server is gone, and doesn't return. Otherwise returns.
+fn follow_restart(session: &str, guard: &mut Option<TerminalGuard>) -> anyhow::Result<()> {
+    let Some(note) = RestartNote::read(session) else { return Ok(()) };
+    wait_until_gone(session, note.old_server);
+    // The terminal as we found it: the new program sets it up again.
+    *guard = None;
+    let program = if note.program.is_file() { note.program } else { PathBuf::from("tos") };
+    let mut cmd = std::process::Command::new(&program);
+    cmd.arg("attach").arg(session);
+    if note.run_commands {
+        cmd.arg("--force-run-commands");
+    }
+    Err(cmd.exec()).with_context(|| format!("attaching again to session '{session}' with {}", program.display()))
 }
 
 /// Forgets a saved session. A running one is only ended with `force`.
@@ -528,7 +683,7 @@ enum End {
 /// terminal stays in the session's state across `switch-session`.
 fn show(first: &str, run_commands: bool, read_only: bool) -> anyhow::Result<()> {
     terminal::size().context("this command needs a terminal")?;
-    let guard = TerminalGuard::enter()?;
+    let mut guard = Some(TerminalGuard::enter()?);
     let graphics = detect_graphics();
     let mut session = first.to_owned();
     let mut run_commands = run_commands;
@@ -539,7 +694,13 @@ fn show(first: &str, run_commands: bool, read_only: bool) -> anyhow::Result<()> 
         run_commands = false;
         match show_one(&session, graphics, read_only)? {
             End::Switch(next) => session = next,
-            End::Reason(reason) => break reason,
+            End::Reason(reason) => {
+                // `tos restart` ended it: come back to it, as the program that restarted it.
+                if !read_only && reason != "detached" {
+                    follow_restart(&session, &mut guard)?;
+                }
+                break reason;
+            }
         }
     };
     drop(guard);
@@ -616,6 +777,19 @@ fn show_one(session: &str, graphics: Graphics, read_only: bool) -> anyhow::Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_restart_note_round_trips() {
+        let note = RestartNote { old_server: 4242, program: "/opt/tos 2/tos".into(), run_commands: true };
+        assert_eq!(note.text(), "4242\n/opt/tos 2/tos\nrun\n");
+        assert_eq!(RestartNote::parse(&note.text()), Some(note));
+        let typed = RestartNote::parse("7\n/usr/bin/tos\ntype\n").unwrap();
+        assert!(!typed.run_commands);
+        // Half-written, or not ours.
+        assert_eq!(RestartNote::parse("7\n/usr/bin/tos\n"), None);
+        assert_eq!(RestartNote::parse("x\n/usr/bin/tos\ntype\n"), None);
+        assert_eq!(RestartNote::parse(""), None);
+    }
 
     #[test]
     fn terminal_answers_are_read() {

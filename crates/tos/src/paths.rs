@@ -25,6 +25,11 @@ pub fn socket_path(session: &str) -> PathBuf {
     socket_dir().join(format!("{session}.sock"))
 }
 
+/// What `tos restart` leaves for the terminals attached to the session: see `client::restart_session`.
+pub fn restart_path(session: &str) -> PathBuf {
+    socket_dir().join(format!("{session}.restart"))
+}
+
 fn home() -> PathBuf {
     env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"))
 }

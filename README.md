@@ -108,7 +108,9 @@ Upgrade with `tos update`.
 - **What it checks:** the download's SHA-256, and that `tos` runs, before it replaces anything.
 - **Upgrading:** `tos update`. Each version lives in `~/.local/share/termos/versions/`, `~/.local/bin/tos`
   links to the current one, and the one before is kept. Sessions show a note in the status bar when a newer
-  release is out (at most one check a day; `TOS_NO_UPDATE_CHECK=1` turns it off).
+  release is out (at most one check a day; `TOS_NO_UPDATE_CHECK=1` turns it off). A running session keeps the
+  version that started it: `tos restart`, typed in one of its panes, ends it and brings it back in the same
+  terminal on the new version, with its tabs and panes restored.
 - **Optional programs:** Neovim (for `tos edit` and editing the scrollback; without it, nano), poppler (PDF),
   ffmpeg (video previews), mpv
   (playing videos) and gio or trash.
@@ -137,6 +139,7 @@ tos attach --forget work  # forget its saved layout and start fresh
 tos attach -f work        # when restoring, run the commands that were running
 tos list-sessions         # or: tos ls; -s names only, -r reversed
 tos kill-session work     # or: tos k work; keeps the layout for next time
+tos restart               # not zellij's: end this session and start it again, on the tos you typed
 tos delete-session work   # or: tos d work; forgets the saved layout (-f also ends a running session)
 tos kill-all-sessions     # or: tos ka; -y skips the question
 tos delete-all-sessions   # or: tos da; -y skips the question, -f also ends and forgets running ones

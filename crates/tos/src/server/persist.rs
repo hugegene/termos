@@ -115,6 +115,18 @@ pub fn delete(session: &str) {
     let _ = fs::remove_file(paths::saved_path(session));
 }
 
+/// Whether `cmd` is `tos restart`, with or without `-s NAME` before it. It was running in its pane when it
+/// ended the session, so the session was saved with it; restoring it would offer to restart again, and with
+/// `--force-run-commands` would restart for ever.
+fn is_restart(cmd: &[String]) -> bool {
+    let Some((exe, args)) = cmd.split_first() else { return false };
+    let args = match args {
+        [flag, _, rest @ ..] if flag == "-s" || flag == "--session" => rest,
+        args => args,
+    };
+    std::path::Path::new(exe).file_name().is_some_and(|n| n == "tos") && args.first().is_some_and(|a| a == "restart")
+}
+
 /// Joins a command line for typing at a shell prompt, quoting what the shell would split or expand.
 pub fn shell_join(args: &[String]) -> String {
     let safe = |a: &str| !a.is_empty() && a.chars().all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c));
@@ -338,7 +350,7 @@ impl Server {
                         return None;
                     }
                 };
-                if let Some(cmd) = p.command.as_ref().filter(|c| !c.is_empty()) {
+                if let Some(cmd) = p.command.as_ref().filter(|c| !c.is_empty() && !is_restart(c)) {
                     let text = shell_join(cmd);
                     self.pending_input.insert(id, PendingInput { text, since: Instant::now(), output_seen: false });
                 }
@@ -394,6 +406,18 @@ impl Server {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tos_restart_is_not_a_command_to_restore() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(is_restart(&args(&["tos", "restart"])));
+        assert!(is_restart(&args(&["/home/me/.local/bin/tos", "restart", "-y", "--all"])));
+        assert!(is_restart(&args(&["tos", "-s", "work", "restart"])));
+        assert!(!is_restart(&args(&["tos", "claude", "restart"])));
+        assert!(!is_restart(&args(&["systemctl", "restart", "tos"])));
+        assert!(!is_restart(&args(&["tos"])));
+        assert!(!is_restart(&[]));
+    }
 
     #[test]
     fn commands_are_quoted_for_the_shell() {

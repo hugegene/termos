@@ -114,6 +114,25 @@ enum Cmd {
         #[arg(short, long)]
         yes: bool,
     },
+    /// End a session and start it again, restoring its layout: moves it to a newly installed tos
+    #[command(
+        after_long_help = "Examples:\n  tos restart                # the session you're in, after `tos update`\n  tos restart -y --all       # every running session, without asking\n  tos restart -f work        # \"work\", running its commands again\n\nA session keeps running the tos that started it. `tos restart` ends it, as `tos kill` does, and starts it again from the tos you typed. Each terminal attached to the session comes back to it by itself, as that tos too: no detach, and nothing to type in the outer shell. The programs in its panes end; their tabs, panes, folders and commands are restored, as `tos attach` restores them.\n\nA terminal attached with a tos older than 0.4.23 doesn't come back by itself: it shows \"[session NAME ended]\", and `tos attach NAME` there attaches to the restarted session."
+    )]
+    Restart {
+        /// Session name (default: the session you're in, else "main")
+        name: Option<String>,
+        #[command(flatten)]
+        s: SessionOpt,
+        /// Every running session
+        #[arg(short, long, conflicts_with_all = ["name", "session"])]
+        all: bool,
+        /// Run the commands that were running instead of typing them and waiting for Enter
+        #[arg(short, long)]
+        force_run_commands: bool,
+        /// Don't ask first
+        #[arg(short, long)]
+        yes: bool,
+    },
     /// Forget a saved session so it isn't restored (default: the current session name)
     #[command(visible_aliases = ["delete-session", "d"])]
     Delete {
@@ -203,7 +222,7 @@ enum Cmd {
     },
     /// Install the newest release over this one (only a tos installed by the one-line installer)
     #[command(
-        after_long_help = "Examples:\n  tos update                    # the newest release; nothing if this is it\n  tos update --version 0.3.0    # a particular one, for example to go back\n\nThe installer keeps the version before, so a session still running it is unaffected. Afterwards, tos update names the sessions still running and how to move them to the new version: detach (Ctrl+O d), `tos kill-all -y`, then attach again, which restores them."
+        after_long_help = "Examples:\n  tos update                    # the newest release; nothing if this is it\n  tos update --version 0.3.0    # a particular one, for example to go back\n\nThe installer keeps the version before, so a session still running it is unaffected. Afterwards, tos update names the sessions still running and how to move them to the new version: `tos restart` in a pane of a session, or `tos restart --all`. It ends the session and brings it back in the same terminal, with its tabs and panes restored."
     )]
     Update {
         /// The release to install, such as 0.3.0 (default: the newest)
@@ -249,6 +268,13 @@ enum Cmd {
     Docs {
         #[arg(long)]
         list: PathBuf,
+    },
+    /// What `tos restart` runs for the session it is typed in: it outlives the pane.
+    #[command(name = "__restart", hide = true)]
+    RestartHelper {
+        name: String,
+        #[arg(long)]
+        run_commands: bool,
     },
     #[command(name = "__server", hide = true)]
     Server {
@@ -335,6 +361,11 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         Cmd::Ls { short, reverse, .. } => client::list_sessions(short, reverse)?,
         Cmd::Kill { name, s } => client::kill_session(&session(name, s)?, false)?,
         Cmd::KillAll { yes } => client::kill_all_sessions(yes)?,
+        Cmd::Restart { name, s, all, force_run_commands, yes } => {
+            let names = if all { client::running_sessions() } else { vec![session(name, s)?] };
+            client::restart_sessions(&names, force_run_commands, yes)?
+        }
+        Cmd::RestartHelper { name, run_commands } => client::restart_session(&name, run_commands)?,
         Cmd::Delete { name, s, force } => client::delete_session(&session(name, s)?, force)?,
         Cmd::DeleteAll { yes, force } => client::delete_all_sessions(yes, force)?,
         Cmd::Finder { dir, s } => {

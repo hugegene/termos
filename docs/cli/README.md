@@ -26,6 +26,7 @@ Plain `tos` attaches to (or starts) the session.
 | [`tos ls`](ls.md) (`list-sessions`) | List sessions, including exited ones that attaching restores |
 | [`tos kill`](kill.md) (`kill-session`, `k`) | End a session and every program in it (attach again to restore its layout) |
 | [`tos kill-all`](kill-all.md) (`kill-all-sessions`, `ka`) | End every running session (attach again to restore their layouts) |
+| [`tos restart`](restart.md) | End a session and start it again, restoring its layout: moves it to a newly installed tos |
 | [`tos delete`](delete.md) (`delete-session`, `d`) | Forget a saved session so it isn't restored (default: the current session name) |
 | [`tos delete-all`](delete-all.md) (`delete-all-sessions`, `da`) | Forget every exited session |
 | [`tos finder`](finder.md) | Open a finder tab on DIR (default: the current folder) |

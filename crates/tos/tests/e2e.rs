@@ -1537,6 +1537,57 @@ fn switch_session_starts_one_after_the_program_file_is_replaced() {
     s.wait_for("$");
 }
 
+/// `tos restart`, typed in a pane, ends the session and brings it back in the same terminal: the server and the
+/// attached client are then the `tos` that was typed, not the one the session started from, and the tabs and
+/// panes are restored. Plan: docs/plans/2026-12-27-restart-session-from-inside.md.
+#[test]
+fn restart_from_inside_comes_back_as_the_new_program() {
+    // The session starts from its own copy of the program, standing for the version before an update.
+    let (env, old_program, _later) = env_with_its_own_program("e2e-restart");
+    let s = Screen::spawn_program(&env, &old_program, &["-s", &env.session, "attach"], 100, 30);
+    s.wait_for("$");
+    s.send(b"\x14rwork\r");
+    s.wait_for(" 1 work ");
+    let note = env.sock.join(format!("{}.restart", env.session));
+    // The program the session's server runs, read from the docs viewer it starts.
+    let server_program = || {
+        env.tos(&["action", "toggle-docs"]);
+        let pane = wait("the docs pane", || env.panes().into_iter().find(|p| p["kind"] == "docs"));
+        env.tos(&["action", "toggle-docs"]);
+        wait("the docs pane to close", || env.panes().iter().all(|p| p["kind"] != "docs").then_some(()));
+        pane["terminal_command"].as_str().unwrap().split(" docs --list ").next().unwrap().to_owned()
+    };
+    assert_eq!(server_program(), old_program.to_str().unwrap());
+
+    // In the pane: this build's `tos`, standing for the newly installed one. The shell's output goes with the
+    // session, so its absence shows that the session on the screen is a new one.
+    s.send(b"echo be''fore\r");
+    s.wait_until("before printed", |t| t.lines().any(|l| unframe(l).starts_with("before")));
+    s.send(format!("{TOS} restart -y\r").as_bytes());
+    let back = |t: &str| t.contains(" 1 work ") && t.contains('$') && !t.contains("before");
+    s.wait_until("the session back on the same screen", back);
+    wait("the restart note removed", || (!note.exists()).then_some(()));
+    // The command that was running when the session was saved, `tos restart`, is not typed again.
+    assert!(!s.text().contains("restart -y"), "{}", s.text());
+    assert_eq!(server_program(), TOS);
+    let ls = env.ok(&["ls"]);
+    assert!(ls.contains(&format!("{} [1 tabs, 1 attached]", env.session)), "{ls}");
+
+    // From outside the session: the attached terminal comes back too, and the command waits for it.
+    s.send(b"echo be''fore\r");
+    s.wait_until("before printed again", |t| t.lines().any(|l| unframe(l).starts_with("before")));
+    let out = env.tos(&["restart", "-y"]);
+    assert_eq!(out.trim(), format!("restarted session '{}'", env.session));
+    assert!(!note.exists());
+    s.wait_until("the session back again", back);
+    wait("attached again", || env.ok(&["ls"]).contains(&format!("{} [1 tabs, 1 attached]", env.session)).then_some(()));
+
+    // A session that isn't running is not started.
+    let out = env.run(&["restart", "-y", "e2e-restart-none"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("isn't running"), "{out:?}");
+}
+
 /// Keys bound in config.kdl, in zellij's syntax: Run a command, type text; reload-config reports what it
 /// skipped, and a broken file keeps the old bindings.
 #[test]
@@ -2371,7 +2422,7 @@ fn update_replaces_an_installed_tos_and_keeps_the_one_before() {
     assert_eq!(fs::read_link(&tos).unwrap(), versions.join("9.9.9/tos"));
     let said = String::from_utf8_lossy(&out.stdout);
     assert!(said.contains("running sessions still use the old version: e2e-update."), "{said}");
-    assert!(said.contains("To move them to 9.9.9: detach (Ctrl+O d)") && said.contains("`tos attach e2e-update`"));
+    assert!(said.contains("To move them to 9.9.9: run `tos restart e2e-update`."), "{said}");
     assert!(!said.contains("tos install: tos sessions from before"), "{said}");
     assert!(versions.join(env!("CARGO_PKG_VERSION")).join("tos").exists());
     let said = Command::new(&tos).arg("--version").output().unwrap();

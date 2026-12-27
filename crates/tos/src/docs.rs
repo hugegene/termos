@@ -157,8 +157,13 @@ fn page(cmd: &Command, up: &str) -> String {
     if let Some(more) = cmd.get_after_long_help() {
         let more = more.to_string();
         let examples = more.trim().strip_prefix("Examples:").unwrap_or(more.trim());
-        let lines: Vec<&str> = examples.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+        // The commands, then, after an empty line, paragraphs about them.
+        let (commands, prose) = examples.split_once("\n\n").unwrap_or((examples, ""));
+        let lines: Vec<&str> = commands.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
         let _ = writeln!(out, "## Examples\n\n```sh\n{}\n```\n", lines.join("\n"));
+        for paragraph in prose.split("\n\n").map(str::trim).filter(|p| !p.is_empty()) {
+            let _ = writeln!(out, "{paragraph}\n");
+        }
     }
     let _ = writeln!(out, "See also: [all commands]({up}README.md) · [the overview]({up}../cli.md)");
     out

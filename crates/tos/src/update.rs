@@ -230,18 +230,21 @@ fn installed_version() -> Option<String> {
     Some(target.parent()?.file_name()?.to_str()?.to_owned())
 }
 
-/// Sessions keep running the version that started them, so after an update they need ending and attaching
-/// again. `None` when no session is running.
+/// Sessions keep running the version that started them, so after an update they need restarting. `None` when
+/// no session is running.
 fn restart_hint(sessions: &[String], version: &str) -> Option<String> {
-    let attach = match sessions {
-        [] => return None,
-        [one] => format!("tos attach {one}"),
-        _ => "tos attach <name> for each".to_owned(),
+    let inside = env::var("TOS_SESSION").ok().filter(|current| sessions.contains(current));
+    let how = match (sessions, &inside) {
+        ([], _) => return None,
+        ([_], Some(_)) => "run `tos restart` here".to_owned(),
+        ([one], None) => format!("run `tos restart {one}`"),
+        (_, Some(current)) => format!("run `tos restart` here for {current}, or `tos restart --all` for all of them"),
+        (_, None) => "run `tos restart --all`".to_owned(),
     };
     Some(format!(
-        "tos update: running sessions still use the old version: {}.\nTo move them to {version}: detach \
-         (Ctrl+O d), end them with `tos kill-all -y`, then attach again with `{attach}`, which restores their \
-         tabs and panes.",
+        "tos update: running sessions still use the old version: {}.\nTo move them to {version}: {how}. It ends \
+         the session and every program in it, then brings it back in the same terminal with its tabs and panes \
+         restored.",
         sessions.join(", ")
     ))
 }
@@ -293,12 +296,16 @@ mod tests {
 
     #[test]
     fn the_restart_hint_names_the_running_sessions() {
+        // The hint depends on the session this test may itself run in, so it takes the two it names from there.
+        let current = env::var("TOS_SESSION").unwrap_or_default();
+        let other = |name: &str| format!("{name}-not-{current}");
         assert_eq!(restart_hint(&[], "0.5.0"), None);
-        let one = restart_hint(&["work".into()], "0.5.0").unwrap();
-        assert!(one.contains(": work.") && one.contains("to 0.5.0") && one.contains("`tos attach work`"), "{one}");
-        assert!(one.contains("detach (Ctrl+O d)") && one.contains("`tos kill-all -y`"), "{one}");
-        let two = restart_hint(&["work".into(), "notes".into()], "0.5.0").unwrap();
-        assert!(two.contains(": work, notes.") && two.contains("`tos attach <name> for each`"), "{two}");
+        let one = restart_hint(&[other("work")], "0.5.0").unwrap();
+        assert!(one.contains(&format!(": {}.", other("work"))) && one.contains("to 0.5.0"), "{one}");
+        assert!(one.contains(&format!("`tos restart {}`", other("work"))), "{one}");
+        let two = restart_hint(&[other("work"), other("notes")], "0.5.0").unwrap();
+        assert!(two.contains(&format!(": {}, {}.", other("work"), other("notes"))), "{two}");
+        assert!(two.contains("`tos restart --all`") && !two.contains("detach"), "{two}");
     }
 
     #[test]

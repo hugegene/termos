@@ -52,6 +52,7 @@ meaning. Failures exit non-zero with the message on stderr.
 | `tos attach [NAME]` (`a`), `tos -s NAME` | Attach, starting the session if needed. `-b` starts it without attaching, `--forget` drops its saved layout first, `-f` runs restored commands, `-c` is accepted |
 | `tos start [NAME]` | Start without attaching |
 | `tos list-sessions` (`ls`) | zellij's shape: `NAME [2 tabs, 1 attached] (current)`, `NAME (EXITED - attach to restore)`. `-s` names only, `-r` reversed, `-n` accepted |
+| `tos restart [NAME]`, `tos restart --all` | End a session and start it again in the same terminal, restoring its layout: moves it to a newly installed `tos`. Asks first, unless `-y`. See [Upgrading](#upgrading-tos-update) |
 | `tos kill-session [NAME]` (`k`), `tos kill-all-sessions` (`ka`) | End sessions; layouts are kept for next time. `kill-all-sessions` asks first, unless `-y` |
 | `tos delete-session [NAME]` (`d`), `tos delete-all-sessions` (`da`) | Forget saved layouts. `-f` also ends running sessions |
 | `tos watch [NAME]` (`w`) | Show a session read-only; `q` or Ctrl+C stops |
@@ -422,9 +423,22 @@ as Claude Code does:
   have no `tos update`, so they need `--force`: after installing one, only the one-line installer comes back.
   Releases before 0.2.0 were called `tb` and can't be installed this way. The installer keeps the version that was current before, so a
   session still running it is unaffected. Afterwards `tos update` names the sessions still running and how
-  to move them to the new version: detach (Ctrl+O d), end them with `tos kill-all -y`, then attach again,
-  which restores their tabs and panes. A `tos` that the installer didn't put there, such as a `cargo build`, is never
+  to move them to the new version: `tos restart`. A `tos` that the installer didn't put there, such as a `cargo build`, is never
   replaced: `tos update` says so and stops.
+- **`tos restart`**, typed in a pane, ends the session it is in and brings it back in the same terminal, run
+  by the `tos` you typed: the newly installed one. No detach, and nothing to type in the outer shell.
+  - It asks first, because every program in the session ends (`-y` skips the question). The tabs, panes,
+    folders and commands are restored as `tos attach` restores them: commands are typed at the prompt and wait
+    for Enter, or run again with `-f` (`--force-run-commands`).
+  - `tos restart NAME` restarts another session, and `tos restart --all` every running one.
+  - Every terminal attached to the session comes back to it. A terminal that only watches (`tos watch`) stops.
+  - How it comes back: `tos restart` leaves a file, `<session>.restart`, beside the session's socket. An
+    attached client whose session ends looks for it, and if it is there, replaces itself with
+    `<that tos> attach <session>`, which starts the server again.
+  - A client from before `tos restart` existed (0.4.22 and earlier) doesn't look: the outer terminal shows
+    `[session main ended]`, the session is started again in the background about 3 seconds later, and
+    `tos attach` there shows it. So the first update that brings `tos restart` needs that one command.
+  - Since 2026-12-27; [the plan](plans/2026-12-27-restart-session-from-inside.md).
 - **A session left running** keeps the program it started with. When it needs more of that program (the
   viewer of a docs pane, or the server of a session you switch to), it starts the file at the path it started
   from. That is the same version after one `tos update`, since the version before is kept, and the new file
