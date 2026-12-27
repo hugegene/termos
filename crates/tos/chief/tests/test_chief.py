@@ -525,17 +525,33 @@ class Issues(unittest.TestCase):
     def close_tabs(self):
         self.tabs[:] = [{"name": "tos-chief"}]
 
-    def test_the_folders_and_the_guide_are_made_once(self):
+    def test_the_folders_are_made_and_the_guide_is_the_one_that_comes_with_tos(self):
         for state in ("todo", "doing", "done"):
             self.assertTrue(os.path.isdir(os.path.join(self.queue, state)))
         guide = os.path.join(self.queue, "CLAUDE.md")
-        with open(guide) as f, open(os.path.join(REPO, "issues-CLAUDE.md")) as ours:
-            self.assertEqual(f.read(), ours.read())
+        with open(os.path.join(REPO, "issues-CLAUDE.md")) as f:
+            ours = f.read()
+
+        def read():
+            with open(guide) as f:
+                return f.read()
+
+        self.assertEqual(read(), ours)
+        logged = []
+        self.m.log = logged.append
+        self.m.ensure_issue_dirs()  # the same text: nothing to do, nothing logged
+        self.assertEqual((read(), logged), (ours, []))
+        # A guide from an older tos, or one changed by hand, is replaced, and the log says so.
         with open(guide, "w") as f:
             f.write("mine\n")
         self.m.ensure_issue_dirs()
-        with open(guide) as f:
-            self.assertEqual(f.read(), "mine\n")
+        self.assertEqual(read(), ours)
+        self.assertEqual(len(logged), 1)
+        self.assertIn("replaced", logged[0])
+        # A folder with no guide gets one, without a line in the log.
+        os.remove(guide)
+        self.m.ensure_issue_dirs()
+        self.assertEqual((read(), len(logged)), (ours, 1))
 
     def test_reading_an_issue(self):
         m = self.m

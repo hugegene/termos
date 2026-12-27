@@ -769,14 +769,29 @@ def issue_poll_secs():
 
 
 def ensure_issue_dirs():
-    """Makes the queue's three folders, and its CLAUDE.md if there's none: how to write an issue, for the Claude
-    you start in that folder."""
+    """Makes the queue's three folders and its CLAUDE.md: how to write an issue, for the Claude you start in
+    that folder. The CLAUDE.md is always the one that came with this tos: a file there with other text, from an
+    older tos or changed by hand, is replaced, so that the guide matches the poller after an update."""
     root = issues_dir()
     for state in ("todo", "doing", "done"):
         os.makedirs(os.path.join(root, state), exist_ok=True)
     guide, ours = os.path.join(root, "CLAUDE.md"), os.path.join(HERE, "issues-CLAUDE.md")
-    if not os.path.exists(guide) and os.path.exists(ours):
-        shutil.copyfile(ours, guide)
+    try:
+        with open(ours, "rb") as f:
+            text = f.read()
+    except OSError:
+        return  # no guide beside the script: leave the folder's file as it is
+    try:
+        with open(guide, "rb") as f:
+            old = f.read()
+    except OSError:
+        old = None
+    if old == text:
+        return
+    with open(guide, "wb") as f:
+        f.write(text)
+    if old is not None:
+        log(f"issue queue: replaced {tilde(guide)} with the guide that comes with this tos")
 
 
 def issue_files(state):

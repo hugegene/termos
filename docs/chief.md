@@ -197,7 +197,10 @@ An issue is one Markdown file, and the folder it is in is its state:
   done/       its tab was closed
 ```
 
-The poller makes these folders, and the `CLAUDE.md`, the first time it starts with `ISSUES_DIR` set. An issue
+The poller makes these folders the first time it starts with `ISSUES_DIR` set. Each time it starts, it also
+writes the `CLAUDE.md` that comes with your `tos`, so after `tos update` the guide matches the new poller. A
+`CLAUDE.md` with other text is replaced, including one you changed by hand, and the poller's log says so; put
+your own notes in another file. An issue
 names the folder Claude should work in, between two `---` lines at the top:
 
 ```markdown

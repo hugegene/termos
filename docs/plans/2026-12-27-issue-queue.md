@@ -25,11 +25,26 @@ reads only `repo:` and the heading, and takes the first name in `todo/`, that pl
   at GitHub: a look at GitHub that can't connect takes 31 seconds to give up
   ([building it, result 1](../findings/2026-12-27-issue-queue-build.md)).
 - The text for the issue folder's `CLAUDE.md` is `crates/tos/chief/issues-CLAUDE.md`, inside the `tos`
-  program like the script, and **the poller writes it** to `ISSUES_DIR/CLAUDE.md` when there is none. The
-  plan had it as a page in `docs/` to copy by hand.
+  program like the script, and **the poller writes it** to `ISSUES_DIR/CLAUDE.md` when there is none (since
+  later that day: on every start, see the next change). The plan had it as a page in `docs/` to copy by hand.
 - A file that can't start, or a tab that can't be opened, is said **once**, and again only when the file
   changes.
 - A file moved to a folder that already has that name gets a number (`…-2.md`), so nothing is overwritten.
+
+**Changed 2026-12-27, later: the poller always writes the guide.** Each time the poller starts with
+`ISSUES_DIR` set, it writes the guide that comes with its `tos` to `ISSUES_DIR/CLAUDE.md`, replacing a file
+with other text, and says so in its log. Before, it wrote the file only when there was none, so a user who
+updated `tos` kept the old guide for ever.
+
+- **Example:** `~/tos-issues/CLAUDE.md` is from before commit `5d3fbfa` and says "At most one file.". You run
+  `tos update`, then `tos chief stop` and `tos chief start`. The new poller reads `issues-CLAUDE.md` beside
+  its script, sees that the folder's file differs, writes the new text over it and logs
+  `issue queue: replaced ~/tos-issues/CLAUDE.md with the guide that comes with this tos`.
+- **Decided by the user:** a file changed by hand is replaced too, on every start of the poller and not only
+  on the first start after an update; the old text is not kept; the log says that the file was replaced.
+- **Considered and turned down:** leaving a changed file alone; replacing only on the first start after the
+  guide inside `tos` changed (the poller would remember which text it last copied); keeping a copy of the
+  old text in the poller's state folder.
 
 ## Decision
 
@@ -227,8 +242,9 @@ roughly). Steps 1 to 9 are done; 10 and 11 are under "Left for you".
 9. **Docs:** a section in `docs/chief.md`, the three settings in `config.example.env`, and
    `docs/issues-CLAUDE.example.md`, the text for the issue folder's `CLAUDE.md`.
    - **As built:** that text is `crates/tos/chief/issues-CLAUDE.md`. `crates/tos/src/chief.rs` puts it
-     inside `tos` and writes it beside the script, and the poller copies it to `ISSUES_DIR/CLAUDE.md` when
-     that file is missing. An existing `CLAUDE.md` there is never overwritten.
+     inside `tos` and writes it beside the script, and the poller copies it to `ISSUES_DIR/CLAUDE.md` each
+     time it starts. An existing `CLAUDE.md` there with other text is replaced (it was never overwritten
+     until the later change of 2026-12-27, at the top).
 10. **On this machine, once:** `mkdir -p ~/tos-issues/{todo,doing,done}`, write `~/tos-issues/CLAUDE.md`, add
     `ISSUES_DIR=~/tos-issues` to `~/.config/termos/chief.env`, then `tos chief stop` and `tos chief start`.
     - **As built:** only the setting is needed. The poller makes the three folders and the `CLAUDE.md`.
