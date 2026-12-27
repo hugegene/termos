@@ -148,6 +148,10 @@ fn the_poller_works_through_the_issue_queue() {
         &bin.join("claude"),
         "#!/bin/sh\npwd > \"$HOME/claude-cwd\"\nprintf '%s\\n' \"$@\" > \"$HOME/claude-args\"\nexec sleep 300\n",
     );
+    // The notification program's stand-in writes down what it was told, so nothing shows on the desktop.
+    for notifier in ["notify-send", "osascript"] {
+        executable(&bin.join(notifier), "#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$HOME/notified\"\n");
+    }
     fs::write(
         home.path().join("config/termos/chief.env"),
         format!(
@@ -184,6 +188,7 @@ fn the_poller_works_through_the_issue_queue() {
         run(&["-s", &session, "action", "close-tab-by-id", &id.to_string()]);
     }
     let done = wait_for(|| queue.join("done").join(name).is_file().then_some(()));
+    let notified = fs::read_to_string(home.path().join("notified")).unwrap_or_default();
     let log = fs::read_to_string(home.path().join("state/termos/chief/chief.log")).unwrap_or_default();
     run(&["chief", "stop"]);
     run(&["kill", &session]);
@@ -200,6 +205,8 @@ fn the_poller_works_through_the_issue_queue() {
     assert!(args.contains(&format!("--add-dir\n{}\n", queue.display())), "{args}");
     assert!(args.contains(&format!("Solve the issue in {}.", doing.display())), "{args}");
     assert!(args.contains("run tos chief done after"), "{args}");
+    // The notification went to the stand-in, not to the desktop.
+    assert!(notified.contains("tos chief: started issue - Export does nothing"), "{notified}");
     assert!(done.is_some(), "the issue didn't reach done/ after its tab closed. Log:\n{log}");
     assert!(!doing.exists());
 }
