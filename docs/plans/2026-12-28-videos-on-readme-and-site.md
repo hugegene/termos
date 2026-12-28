@@ -5,7 +5,7 @@
 [both pages link to Jieeo's YouTube channel and Facebook Page](#changed-2026-12-29-links-to-jieeos-youtube-channel-and-facebook-page):
 pushed as commit `e3669b5` on 2026-12-29, and looked at as served; then
 [the site got a YouTube and a Facebook button](#changed-2026-12-29-youtube-and-facebook-buttons-beside-view-on-github),
-not pushed yet · **Date:** 2026-12-28 ·
+pushed as commit `a2c52ac` on 2026-12-29 · **Date:** 2026-12-28 ·
 **Asked by:** the user ("replace the 2 gifs on the github and github page with the video(s)", and on
 2026-12-28 "the links of the youtube videos"), in the issue
 `~/tos-issues/doing/2026-12-27-2211-termos-replace-demo-gifs-with-videos.md` ·
@@ -284,7 +284,8 @@ and taps it. The browser opens `https://www.youtube.com/@Jieeo000`. The row wrap
 3. Look at the row on a wide window and at 390 and 320 pixels wide.
 4. **After the user says to push:** look at the page as it is served.
 
-Steps 1 to 3 are done (2026-12-29); step 4 waits for the push. Seen in Chrome, from the files on this machine:
+All four steps are done (2026-12-29). After the push of commit `a2c52ac`, `https://termos.ji-eeo.com/` serves
+`site/index.html`, byte for byte. Before it, seen in Chrome from the files on this machine:
 
 | Window | The row |
 |---|---|
