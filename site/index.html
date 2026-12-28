@@ -81,6 +81,7 @@
   .buttons { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 28px; }
   .buttons a { padding: 10px 18px; border-radius: 8px; border: 1px solid var(--line-strong); color: var(--text);
                font-weight: 600; background: #fff; }
+  .buttons svg { width: 1.15em; height: 1.15em; margin-right: 0.45em; vertical-align: -0.2em; }
   .buttons a:hover { text-decoration: none; border-color: var(--purple); }
   .buttons a.primary { background: var(--purple); border-color: var(--purple); color: #fff; }
   .buttons a.primary:hover { background: var(--purple-hover); border-color: var(--purple-hover); }
@@ -130,6 +131,11 @@
     .cmd button { border-left: 0; border-top: 1px solid var(--term-border); padding: 10px; }
     td:first-child { white-space: normal; }
   }
+  /* The smallest phones: two buttons still fit on a line. */
+  @media (max-width: 370px) {
+    .buttons { gap: 8px; }
+    .buttons a { padding: 9px 12px; font-size: 15px; }
+  }
 </style>
 </head>
 <body>
@@ -150,6 +156,8 @@
 
   <div class="buttons">
     <a class="primary" href="https://github.com/hugegene/termos">View on GitHub</a>
+    <a href="https://www.youtube.com/@Jieeo000"><svg viewBox="0 0 24 24" fill="#ff0000" aria-hidden="true"><path fill-rule="evenodd" d="M4 4.5h16a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4v-7a4 4 0 0 1 4-4zm5.6 4v7l6.2-3.5z"/></svg>YouTube</a>
+    <a href="https://www.facebook.com/jiee000"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#0866ff"/><path fill="#fff" d="M10 24v-8.4H7.2V12H10V9.6c0-3 1.7-4.7 4.4-4.7 1.2 0 2.4.2 2.4.2v2.8h-1.4c-1.4 0-1.8.8-1.8 1.7V12h3.1l-.5 3.6h-2.6V24z"/></svg>Facebook</a>
     <a href="https://github.com/hugegene/termos/releases/latest">Latest release</a>
     <a href="https://github.com/hugegene/termos#readme">Read the docs</a>
   </div>

@@ -3,7 +3,9 @@
 **Status:** done: pushed as commit `548b8e8` on 2026-12-28, and looked at as GitHub and GitHub Pages serve it
 (see **Built**, at the end) · **Changed:** 2026-12-29,
 [both pages link to Jieeo's YouTube channel and Facebook Page](#changed-2026-12-29-links-to-jieeos-youtube-channel-and-facebook-page):
-pushed as commit `e3669b5` on 2026-12-29, and looked at as served · **Date:** 2026-12-28 ·
+pushed as commit `e3669b5` on 2026-12-29, and looked at as served; then
+[the site got a YouTube and a Facebook button](#changed-2026-12-29-youtube-and-facebook-buttons-beside-view-on-github),
+not pushed yet · **Date:** 2026-12-28 ·
 **Asked by:** the user ("replace the 2 gifs on the github and github page with the video(s)", and on
 2026-12-28 "the links of the youtube videos"), in the issue
 `~/tos-issues/doing/2026-12-27-2211-termos-replace-demo-gifs-with-videos.md` ·
@@ -247,3 +249,45 @@ first finding. The user then said "yes" to committing and pushing, and step 5 fo
 | `https://termos.ji-eeo.com/` | The served page is `site/index.html`, byte for byte, deployed within 30 seconds of the push. The two links are under the first video and in the footer |
 | `https://github.com/hugegene/termos` | The six badges are on one line under the title, and the two new ones link to the channel and the Page |
 | The two addresses, in a browser that is signed in nowhere | The channel opens. The Page opens under a box that asks to log in and can be closed; its first post is the Reel of 2026-12-29 |
+
+## Changed 2026-12-29: YouTube and Facebook buttons beside "View on GitHub"
+
+**Asked by** the user, after the links above were pushed: "can we add the facebook and youtube button alongside
+"view on github" button for temos github page", in the issue
+`~/tos-issues/doing/2026-12-29-0120-termos-site-youtube-and-facebook-buttons.md`. This replaces the choice in
+the table above, which had turned down buttons in that row.
+
+### Decision
+
+The row under the install line of `site/index.html` gets two buttons, right after "View on GitHub":
+
+```
+┌────────────────┐ ┌───────────┐ ┌────────────┐ ┌────────────────┐ ┌───────────────┐
+│ View on GitHub │ │ ▶ YouTube │ │ ⓕ Facebook │ │ Latest release │ │ Read the docs │
+└────────────────┘ └─────┬─────┘ └─────┬──────┘ └────────────────┘ └───────────────┘
+                         │ 1. a click  │ 1. a click
+                         ▼             ▼
+      youtube.com/@Jieeo000           facebook.com/jiee000
+```
+
+- **Look:** the white style of the other secondary buttons, with each service's logo in its own colour, drawn
+  as SVG inside the page, so nothing more is loaded. "View on GitHub" stays the only purple button.
+- **The text links stay,** under the first video and in the footer: the user didn't ask to remove them.
+
+**Example:** a visitor on a phone opens `https://termos.ji-eeo.com/`, sees "YouTube" beside "View on GitHub",
+and taps it. The browser opens `https://www.youtube.com/@Jieeo000`. The row wraps onto more lines there.
+
+### Steps
+
+1. `site/index.html`: the two buttons and the style of their logos.
+2. `CLAUDE.md`: where the site links to the channel and the Page.
+3. Look at the row on a wide window and at 390 and 320 pixels wide.
+4. **After the user says to push:** look at the page as it is served.
+
+Steps 1 to 3 are done (2026-12-29); step 4 waits for the push. Seen in Chrome, from the files on this machine:
+
+| Window | The row |
+|---|---|
+| 1280 pixels wide | all five buttons on one line |
+| 390 pixels wide | three lines: "View on GitHub" and "YouTube", "Facebook" and "Latest release", "Read the docs" |
+| 320 pixels wide | the same three lines, with slightly smaller buttons (a style for windows up to 370 pixels; without it each button had a line of its own) |
