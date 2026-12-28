@@ -51,6 +51,36 @@ import urllib.parse
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def through_tos(argv):
+    """Starts this again as `tos chief ARGS`, when this is tos's copy of the file and tos didn't start it.
+
+    tos's copy has the file tos-path beside it, which holds the path of the tos that wrote both. That copy reads
+    your settings where tos says, so started by its own file name it would look for them beside itself, find
+    none, and poll with nothing to do and nothing said. And it does get started that way: the poller's command
+    line is `python3 …/chief.py poll`, which a session restored by an older tos types back, and which the
+    shell's history keeps. Returns when this isn't tos's copy: the tests' copy, or the repository's.
+    Plan: docs/plans/2026-12-29-restored-poller-settings.md."""
+    try:
+        with open(os.path.join(HERE, "tos-path")) as f:
+            wrote = f.read().strip()
+    except OSError:
+        return
+    for tos in (wrote, shutil.which("tos")):
+        if tos and os.path.isfile(tos) and os.access(tos, os.X_OK):
+            try:
+                os.execv(tos, [tos, "chief", *argv])
+            except OSError:
+                pass
+    sys.exit(f"tos chief: {os.path.abspath(__file__)} is tos's copy of the script, which reads your settings "
+             f"where tos says, and there's no tos at {wrote or 'the path in tos-path'} or on your PATH. "
+             f"Start it with tos: tos chief {shlex.join(argv)}")
+
+
+if __name__ == "__main__" and not os.environ.get("TOS_CHIEF_TOS"):
+    through_tos(sys.argv[1:])
+
 # `tos chief ARGS` writes this file to tos's data folder and runs it, and says where things are with three
 # variables. Run directly (the tests, or by hand from the repository), everything is beside this file, as it
 # was when this was chief. Plan: docs/plans/2026-12-27-chief-in-termos.md.
@@ -1434,8 +1464,13 @@ def running(pane):
 
 
 def polling(panes):
-    """Whether the poller runs in one of these panes. When they couldn't be listed, the tab's name has to do."""
-    return panes is None or any(f"{SELF[-1]} poll" in (running(p) or "") for p in panes)
+    """Whether the poller runs in one of these panes. When they couldn't be listed, the tab's name has to do.
+
+    The pane's command has two forms. In the tab that start opened it is what the tab was started with,
+    `tos chief poll`. In a session restarted since, a shell started the poller, and the command is the one the
+    process has, which `tos chief` has turned into `python3 …/chief.py poll` by then."""
+    forms = (f"{SELF[-1]} poll", f"{os.path.basename(__file__)} poll")
+    return panes is None or any(form in (running(p) or "") for p in panes for form in forms)
 
 
 def poller_tab():

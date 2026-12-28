@@ -6,7 +6,13 @@
 //! then runs it with `python3`, telling it where this `tos`, the user's settings and its state are. The
 //! installer and `tos update` therefore carry it without knowing about it.
 //! Plan: docs/plans/2026-12-27-chief-in-termos.md.
+//!
+//! The script must never run from our data folder without being told those places: beside itself it finds no
+//! settings. Two things see to that. A restored session types `tos chief ARGS` where the saved command line is
+//! the script's (`typed_command`), and the script itself, started by its file name, starts again through the
+//! `tos` named in the file `tos-path` beside it. Plan: docs/plans/2026-12-29-restored-poller-settings.md.
 
+use std::borrow::Cow;
 use std::ffi::OsString;
 use std::fs;
 use std::os::unix::process::CommandExt;
@@ -21,11 +27,14 @@ const SCRIPT: &str = include_str!("../chief/chief.py");
 const EXAMPLE_SETTINGS: &str = include_str!("../chief/config.example.env");
 /// What the poller copies to the issue queue's folder as its `CLAUDE.md`: how to write an issue.
 const ISSUES_GUIDE: &str = include_str!("../chief/issues-CLAUDE.md");
+/// Beside the script in our data folder, and nowhere else: the path of the `tos` that wrote it there. By it the
+/// script knows that it is our copy, and which `tos` to start again through when it was started without one.
+const TOS_PATH_FILE: &str = "tos-path";
 const PYTHON: &str = "python3";
 
 /// What `tos chief` writes and then runs.
 struct Launch {
-    files: Vec<(PathBuf, &'static str)>,
+    files: Vec<(PathBuf, Cow<'static, str>)>,
     args: Vec<OsString>,
     env: Vec<(&'static str, OsString)>,
 }
@@ -38,9 +47,10 @@ fn plan(args: Vec<String>, data: &Path, settings: &Path, state: &Path, tos: &Pat
     all.extend(args.into_iter().map(OsString::from));
     Launch {
         files: vec![
-            (script, SCRIPT),
-            (data.join("config.example.env"), EXAMPLE_SETTINGS),
-            (data.join("issues-CLAUDE.md"), ISSUES_GUIDE),
+            (script, SCRIPT.into()),
+            (data.join("config.example.env"), EXAMPLE_SETTINGS.into()),
+            (data.join("issues-CLAUDE.md"), ISSUES_GUIDE.into()),
+            (data.join(TOS_PATH_FILE), format!("{}\n", tos.display()).into()),
         ],
         args: all,
         env: vec![
@@ -51,24 +61,52 @@ fn plan(args: Vec<String>, data: &Path, settings: &Path, state: &Path, tos: &Pat
     }
 }
 
+/// Where the script and the files beside it go.
+fn data_folder() -> PathBuf {
+    paths::data_dir().join("chief")
+}
+
+/// What a restored session types in place of a saved command line that is the script running: `tos chief ARGS`
+/// for `python3 <our data folder>/chief/chief.py ARGS`.
+///
+/// A pane is saved with the command line of the program in its foreground. A `tos chief poll` that a shell
+/// started has become Python by then, so that is what is saved: the script's file and its arguments, without
+/// the three variables `tos chief` gave it. Typed back as it stands, the poller would start with no settings.
+pub fn typed_command(cmd: &[String]) -> Option<Vec<String>> {
+    typed(cmd, &data_folder().join("chief.py"), &agents::tos_path())
+}
+
+fn typed(cmd: &[String], script: &Path, tos: &Path) -> Option<Vec<String>> {
+    let [python, file, args @ ..] = cmd else { return None };
+    // What runs the script: `python3` as we start it, or the name it gives itself, such as `python3.12` or
+    // macOS's `…/Python`. Anything else with the script as its first argument is reading it, not running it.
+    let name = Path::new(python).file_name()?.to_string_lossy().to_lowercase();
+    if !name.starts_with("python") || Path::new(file) != script {
+        return None;
+    }
+    let mut typed = vec![tos.to_string_lossy().into_owned(), "chief".to_owned()];
+    typed.extend(args.iter().cloned());
+    Some(typed)
+}
+
 pub fn run(args: Vec<String>) -> anyhow::Result<()> {
     let launch = plan(
         args,
-        &paths::data_dir().join("chief"),
+        &data_folder(),
         &paths::config_dir().join("chief.env"),
         &paths::state_dir().join("chief"),
         &agents::tos_path(),
     );
     for (path, text) in &launch.files {
         // Unchanged text isn't written again, so two `tos chief` at once never meet half a file.
-        if fs::read_to_string(path).ok().as_deref() == Some(*text) {
+        if fs::read_to_string(path).ok().as_deref() == Some(text.as_ref()) {
             continue;
         }
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).with_context(|| format!("making {}", parent.display()))?;
         }
         let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-        fs::write(&tmp, text)
+        fs::write(&tmp, text.as_ref())
             .and_then(|()| fs::rename(&tmp, path))
             .with_context(|| format!("writing {}", path.display()))?;
     }
@@ -99,9 +137,12 @@ mod tests {
             [
                 Path::new("/d/chief/chief.py"),
                 Path::new("/d/chief/config.example.env"),
-                Path::new("/d/chief/issues-CLAUDE.md")
+                Path::new("/d/chief/issues-CLAUDE.md"),
+                Path::new("/d/chief/tos-path")
             ]
         );
+        // The last one says which `tos` wrote the others.
+        assert_eq!(launch.files[3].1, "/bin/tos\n");
         let env: Vec<(&str, &str)> = launch.env.iter().map(|(k, v)| (*k, v.to_str().unwrap())).collect();
         assert_eq!(
             env,
@@ -117,6 +158,30 @@ mod tests {
         }
         assert!(SCRIPT.contains("os.path.join(HERE, \"config.example.env\")"));
         assert!(SCRIPT.contains("os.path.join(HERE, \"issues-CLAUDE.md\")"));
+        assert!(SCRIPT.contains(&format!("os.path.join(HERE, \"{TOS_PATH_FILE}\")")));
+    }
+
+    /// A poller that a shell started is saved as Python's command line. A restored session types the command
+    /// that tells the script where its settings are.
+    #[test]
+    fn the_scripts_command_line_is_typed_back_as_tos_chief() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let typed = |a: &[&str]| typed(&args(a), Path::new("/d/chief/chief.py"), Path::new("/bin/t os/tos"));
+        assert_eq!(typed(&["python3", "/d/chief/chief.py", "poll"]), Some(args(&["/bin/t os/tos", "chief", "poll"])));
+        assert_eq!(
+            typed(&["/usr/bin/python3.12", "/d/chief/chief.py", "run-issue", "/q/doing/a b.md"]),
+            Some(args(&["/bin/t os/tos", "chief", "run-issue", "/q/doing/a b.md"]))
+        );
+        // As macOS names a framework's Python.
+        let python = "/Library/Frameworks/Python.framework/Versions/3.12/Resources/Python.app/Contents/MacOS/Python";
+        assert_eq!(typed(&[python, "/d/chief/chief.py", "poll"]), Some(args(&["/bin/t os/tos", "chief", "poll"])));
+        // Another copy of the script (the repository's, a test's) reads the settings beside itself.
+        assert_eq!(typed(&["python3", "/src/termos/crates/tos/chief/chief.py", "poll"]), None);
+        // Reading the script isn't running it; and what already goes through `tos chief` stays as it is.
+        assert_eq!(typed(&["less", "/d/chief/chief.py"]), None);
+        assert_eq!(typed(&["/bin/tos", "chief", "poll"]), None);
+        assert_eq!(typed(&["python3"]), None);
+        assert_eq!(typed(&[]), None);
     }
 
     /// An issue's tab runs `tos claude` with the script's own settings file, which replaces the launcher's, so

@@ -20,8 +20,8 @@ use super::finder::{self, Finder, FinderState};
 use super::layout::Node;
 use super::pane::SpawnOptions;
 use super::{Pane, Server, Tab};
-use crate::paths;
 use crate::protocol::{PaneId, SplitDir};
+use crate::{chief, paths};
 
 /// What restoring needs to link a finder's two panes again: saved link → the file list's new pane, and the
 /// preview panes that still point nowhere, with their saved link.
@@ -351,7 +351,8 @@ impl Server {
                     }
                 };
                 if let Some(cmd) = p.command.as_ref().filter(|c| !c.is_empty() && !is_restart(c)) {
-                    let text = shell_join(cmd);
+                    // The script of `tos chief` comes back as `tos chief`, which tells it where its settings are.
+                    let text = shell_join(&chief::typed_command(cmd).unwrap_or_else(|| cmd.clone()));
                     self.pending_input.insert(id, PendingInput { text, since: Instant::now(), output_seen: false });
                 }
                 id

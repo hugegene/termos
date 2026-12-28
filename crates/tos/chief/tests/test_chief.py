@@ -401,6 +401,96 @@ class StartedByTos(unittest.TestCase):
         self.assertIn("Bash(tos chief done:*)", settings["permissions"]["allow"])
         self.assertIn("Bash(tos chief threads:*)", settings["permissions"]["allow"])
 
+    def test_a_poller_is_known_by_either_form_of_its_command(self):
+        """The poller's pane says `tos chief poll` in the tab start opened, and Python's command line in a
+        session restarted since, where a shell started it."""
+        m = self.m
+        self.assertTrue(m.polling([{"pane_command": "/opt/t os/tos chief poll"}]))
+        self.assertTrue(m.polling([{"pane_command": "python3 /home/u/.local/share/termos/chief/chief.py poll --since x"}]))
+        self.assertTrue(m.polling(None))  # the panes couldn't be listed: the tab's name has to do
+        self.assertFalse(m.polling([{"pane_command": "/bin/bash"}]))  # the command typed, not run
+        self.assertFalse(m.polling([{"pane_command": "/opt/t os/tos chief poll", "exited": True}]))
+        self.assertFalse(m.polling([{"pane_command": "python3 /d/chief/chief.py run-issue /q/doing/poll.md"}]))
+
+
+class TosCopy(unittest.TestCase):
+    """tos's copy of the script has the file tos-path beside it. Started by its own file name, so without the
+    variables `tos chief` sets, it starts again as `tos chief ARGS` and never reads settings beside itself."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.root = make_copy(self.tmp, {"SESSION": "beside"})
+        self.said = os.path.join(self.tmp, "said")
+        self.nowhere = os.path.join(self.tmp, "nowhere")  # a PATH with no tos on it
+
+    def stand_in(self, folder, name="tos"):
+        """A tos that writes down which one it is and what it was given, one word a line."""
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, name)
+        with open(path, "w") as f:
+            f.write(f'#!/bin/sh\nprintf "%s\\n" "$0" "$@" > "{self.said}"\n')
+        os.chmod(path, 0o755)
+        return path
+
+    def wrote(self, tos):
+        with open(os.path.join(self.root, "tos-path"), "w") as f:
+            f.write(tos + "\n")
+
+    def run_copy(self, *args, path=None, env=None):
+        env = dict(os.environ, **(env or {}))
+        if path is not None:
+            env["PATH"] = path
+        return subprocess.run([sys.executable, os.path.join(self.root, "chief.py"), *args], capture_output=True,
+                              text=True, env=env, timeout=30)
+
+    def given(self):
+        with open(self.said) as f:
+            return f.read().splitlines()
+
+    def test_it_starts_again_through_the_tos_that_wrote_it(self):
+        tos = self.stand_in(os.path.join(self.tmp, "t os"))
+        self.wrote(tos)
+        r = self.run_copy("run-issue", "/q/doing/a b.md", path=self.nowhere)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.given(), [tos, "chief", "run-issue", "/q/doing/a b.md"])
+
+    def test_the_tos_on_path_when_the_one_that_wrote_it_is_gone(self):
+        tos = self.stand_in(os.path.join(self.tmp, "bin"))
+        self.wrote(os.path.join(self.tmp, "gone", "tos"))
+        r = self.run_copy("poll", "--once", path=os.path.join(self.tmp, "bin"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.given(), [tos, "chief", "poll", "--once"])
+
+    def test_with_no_tos_it_stops_and_says_why(self):
+        self.wrote(os.path.join(self.tmp, "gone", "tos"))
+        r = self.run_copy("poll", "--once", path=self.nowhere)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("is tos's copy of the script", r.stderr)
+        self.assertIn("Start it with tos: tos chief poll --once", r.stderr)
+        # It didn't go on with the settings beside it: nothing was written there.
+        self.assertEqual(sorted(os.listdir(self.root)),
+                         ["chief.env", "chief.py", "config.example.env", "issues-CLAUDE.md", "tos-path"])
+
+    def test_started_by_tos_it_runs(self):
+        """`tos chief` sets the variables, and then the script does its work: it doesn't start tos again."""
+        tos = self.stand_in(os.path.join(self.tmp, "bin"))
+        self.wrote(tos)
+        config = os.path.join(self.tmp, "config", "chief.env")
+        r = self.run_copy("init", env={"TOS_CHIEF_TOS": tos, "TOS_CHIEF_CONFIG": config,
+                                       "TOS_CHIEF_STATE": os.path.join(self.tmp, "state")})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(f"Your settings are in {config}.", r.stdout)
+        self.assertFalse(os.path.exists(self.said))
+
+    def test_a_copy_without_the_file_reads_what_is_beside_it(self):
+        """The tests' copy and the repository's: no tos-path, so everything is beside the script, as before."""
+        self.stand_in(os.path.join(self.tmp, "bin"))
+        r = self.run_copy("init", path=os.path.join(self.tmp, "bin"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(f"kept   {os.path.join(self.root, 'chief.env')} (already there)", r.stdout)
+        self.assertFalse(os.path.exists(self.said))
+
 
 class Init(unittest.TestCase):
     """`tos chief init`: your settings file from the example, and a prbot folder's settings and state brought over."""

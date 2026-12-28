@@ -66,9 +66,13 @@ This applies to answers in chat and to everything in `docs/`.
     you, and for each issue in its queue (Markdown files in a folder), one at a time in each repository. It was
     prbot, a repo of its own, until 2026-12-27. `crates/tos/src/chief.rs` puts `chief.py`, `config.example.env` and
     `issues-CLAUDE.md` (the guide the poller copies to the issue queue's folder) inside the program, writes
-    them to the data folder and runs the script with `python3`.
+    them to the data folder and runs the script with `python3`, telling it where the settings are with three
+    variables. The script's own command line doesn't carry them, so a restored session types `tos chief ARGS`
+    in its place (`chief::typed_command`), and the script, started by its file name, starts again through the
+    `tos` named in the file `tos-path` that `tos chief` writes beside it.
     Guide: `docs/chief.md`. Plans: [docs/plans/2026-12-27-chief-in-termos.md](docs/plans/2026-12-27-chief-in-termos.md),
-    [docs/plans/2026-12-27-issue-queue.md](docs/plans/2026-12-27-issue-queue.md).
+    [docs/plans/2026-12-27-issue-queue.md](docs/plans/2026-12-27-issue-queue.md),
+    [docs/plans/2026-12-29-restored-poller-settings.md](docs/plans/2026-12-29-restored-poller-settings.md).
   - `crates/alacritty_terminal`: our fork, unmodified so far; see its `UPSTREAM.md` and record every change there
   - `scripts/`: `install.sh` (the one-line installer) and `package.sh`, used by `.github/workflows/release.yml`.
     Pushing a tag `v<version>` publishes a release on GitHub (`hugegene/termos`, public, MIT).

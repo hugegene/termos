@@ -17,25 +17,30 @@ fn has_python() -> bool {
     Command::new("python3").arg("--version").output().is_ok_and(|out| out.status.success())
 }
 
-/// `tos ARGS` with every folder it uses inside `home`, and nothing of the pane these tests may run in: not
-/// `tos`'s variables, and not the ones a tab that `tos chief` opened has.
-fn tos(home: &Path, sockets: &Path, args: &[&str]) -> Output {
+/// Gives `cmd` every folder `tos` uses inside `home`, and nothing of the pane these tests may run in: not `tos`'s
+/// variables, and not the ones a tab that `tos chief` opened has, which name the user's own settings and state.
+/// Shells in panes are `sh`, whatever the user's is.
+fn isolate<'a>(cmd: &'a mut Command, home: &Path, sockets: &Path) -> &'a mut Command {
     let path = std::env::var("PATH").unwrap_or_default();
-    Command::new(TOS)
-        .args(args)
-        .env("HOME", home)
+    cmd.env("HOME", home)
         .env("XDG_DATA_HOME", home.join("data"))
         .env("XDG_CONFIG_HOME", home.join("config"))
         .env("XDG_STATE_HOME", home.join("state"))
         .env("TOS_STATE_DIR", home.join("state/termos"))
         .env("TOS_SOCKET_DIR", sockets)
         .env("TOS_CHIEF_GITHUB_API", "http://127.0.0.1:9")
-        .env("PATH", format!("{}:{path}", home.join("bin").display()))
-        .env_remove("TOS_SESSION")
-        .env_remove("TOS_PANE_ID")
-        .env_remove("TOS_CHIEF_TAB")
-        .output()
-        .expect("running tos")
+        .env("SHELL", "/bin/sh")
+        .env("PATH", format!("{}:{path}", home.join("bin").display()));
+    for name in ["TOS_SESSION", "TOS_PANE_ID", "TOS_CHIEF_TAB", "TOS_CHIEF_TOS", "TOS_CHIEF_CONFIG", "TOS_CHIEF_STATE"]
+    {
+        cmd.env_remove(name);
+    }
+    cmd
+}
+
+/// `tos ARGS`, isolated in `home`.
+fn tos(home: &Path, sockets: &Path, args: &[&str]) -> Output {
+    isolate(&mut Command::new(TOS), home, sockets).args(args).output().expect("running tos")
 }
 
 fn text(out: &Output) -> String {
@@ -209,4 +214,103 @@ fn the_poller_works_through_the_issue_queue() {
     assert!(notified.contains("tos chief: started issue - Export does nothing"), "{notified}");
     assert!(done.is_some(), "the issue didn't reach done/ after its tab closed. Log:\n{log}");
     assert!(!doing.exists());
+}
+
+/// A session restarted with the poller in it, twice. The first restart types what the poller's tab was started
+/// with, `tos chief poll`. The second finds the poller as a command a shell started, saved as Python's command
+/// line (`python3 …/chief.py poll`), which carries none of what `tos chief` tells the script: typed back as it
+/// stands, the poller read no settings and polled with nothing to do. Both times it must come back as a poller
+/// that `tos chief start` could have started.
+#[test]
+fn a_restarted_session_brings_the_poller_back_with_its_settings() {
+    if !has_python() {
+        eprintln!("skipped: no python3");
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let sockets = std::env::temp_dir().join(format!("tchr-{}", std::process::id()));
+    let session = format!("chiefr-{}", std::process::id());
+    let (bin, queue, config) =
+        (home.path().join("bin"), home.path().join("queue"), home.path().join("config/termos/chief.env"));
+    for dir in [&bin, &queue, config.parent().unwrap()] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    executable(&bin.join("gh"), "#!/bin/sh\necho fake-token\n");
+    fs::write(
+        &config,
+        format!(
+            "SESSION={session}\nGH_USER=tester\nPOLL_SECS=3600\nISSUES_DIR={}\nISSUE_POLL_SECS=1\n",
+            queue.display()
+        ),
+    )
+    .unwrap();
+    let run = |args: &[&str]| tos(home.path(), &sockets, args);
+    let data = home.path().join("data/termos/chief");
+    let log = || fs::read_to_string(home.path().join("state/termos/chief/chief.log")).unwrap_or_default();
+    // A poller that has read the settings says so as it starts: who it polls as, and where the issue queue is.
+    let pollers = || {
+        let log = log();
+        log.matches("poller started as @tester").count().min(log.matches("issue queue: ").count())
+    };
+    let wait_for_poller = |n: usize| wait_for(|| (pollers() == n).then_some(())).is_some();
+    // The pane of the tab tos-chief: its id, and the command running in it.
+    let poller_pane = || -> Option<(String, String)> {
+        let out = run(&["-s", &session, "action", "list-panes", "-j", "-c", "-s", "-t"]);
+        let panes: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+        let pane = panes.as_array()?.iter().find(|p| p["tab_name"] == "tos-chief")?;
+        Some((pane["id"].to_string(), pane["pane_command"].as_str().unwrap_or_default().to_owned()))
+    };
+
+    let started = text(&run(&["chief", "start"]));
+    let first = wait_for_poller(1);
+
+    // The first restart. `-f` runs the commands that were running, as `tos restart -f` does.
+    run(&["kill", &session]);
+    run(&["attach", "-b", "-f", &session]);
+    let second = wait_for_poller(2);
+    let shell_started = wait_for(|| poller_pane().filter(|(_, command)| command.contains("chief.py poll")));
+    let again = text(&run(&["chief", "start"]));
+
+    // The second restart, without `-f`: the command is typed at the prompt and waits for Enter.
+    run(&["kill", &session]);
+    run(&["attach", "-b", &session]);
+    let typed = wait_for(|| {
+        let (pane, _) = poller_pane()?;
+        let screen = text(&run(&["-s", &session, "action", "dump-screen", "-p", &pane])).replace('\n', "");
+        screen.contains("poll").then_some((pane, screen)) // the command's last word: all of it is typed
+    });
+    if let Some((pane, _)) = &typed {
+        run(&["-s", &session, "action", "write-chars", "-p", pane, "\r"]);
+    }
+    let third = wait_for_poller(3);
+    let stopped = text(&run(&["chief", "stop"]));
+
+    // The script by its own file name, as an older tos typed it back: it goes through `tos chief` by itself.
+    let by_name =
+        isolate(&mut Command::new("python3"), home.path(), &sockets).arg(data.join("chief.py")).arg("init").output();
+    let by_name = by_name.map(|out| text(&out)).unwrap_or_default();
+
+    run(&["kill", &session]);
+    run(&["delete-session", "-f", &session]);
+    let _ = fs::remove_dir_all(&sockets);
+
+    assert!(started.contains("poller started"), "{started}");
+    assert!(first, "the poller didn't start. Log:\n{}", log());
+    assert!(second, "no poller with its settings after the first restart. Log:\n{}", log());
+    // What this test is about: from here on the poller is a command a shell started, not the pane's own program.
+    assert!(shell_started.is_some(), "the restored poller's pane doesn't run Python's command line");
+    // Not "a poller is already running, but not in a tab": `start` found the one a shell started.
+    assert!(again.contains(&format!("poller is already running in tos session '{session}'")), "{again}");
+    let (_, screen) = typed.expect("the poller's tab didn't come back with its command typed");
+    // Without spaces and quotes: a long line wraps on the screen, and a path with a space in it is typed quoted.
+    let squeeze = |text: &str| text.chars().filter(|c| !c.is_whitespace() && *c != '\'').collect::<String>();
+    assert!(squeeze(&screen).contains(&squeeze(&format!("{TOS} chief poll"))), "{screen}");
+    assert!(!screen.contains("chief.py"), "{screen}");
+    assert!(third, "no poller with its settings after the second restart. Log:\n{}", log());
+    assert!(stopped.contains("poller stopped"), "{stopped}");
+    // Nothing was read or written beside the script.
+    for name in ["chief.log", "poller.lock", "state.json", "chief.env"] {
+        assert!(!data.join(name).exists(), "{name} is beside the script");
+    }
+    assert!(by_name.contains(&format!("Your settings are in {}", config.display())), "{by_name}");
 }

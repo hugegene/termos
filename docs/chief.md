@@ -121,6 +121,7 @@ Typed outside any tos session, it uses chief's own session, `chief`: the one alr
 
 - **It remembers where,** in the file `started`, so `tos chief ls` and the rest look there wherever you type them. Run `tos chief start` somewhere else while the poller runs, and it tells you where the poller is and how to move it, instead of starting a second one. To move it, `tos chief stop` first; job tabs still open in the old place keep running there, but chief no longer sees them.
 - **Ending your session ends chief too:** `Ctrl+q` in tos ends the session, the poller and its job tabs. Detaching doesn't. Attaching to an ended session again brings the poller's tab, `tos-chief`, back, but not the poller: tos puts a shell there with its command typed but not run. Press Enter, or `tos chief start`, which opens a new `tos-chief` tab and closes the old one, or, if a shell runs in it, leaves it open without the name. Only one poller runs at a time: a second one stops at once.
+- **A restarted session brings the poller back as `tos chief poll`.** `tos restart -f` runs it. Without `-f`, and when you attach to an ended session, it waits at the prompt for Enter. The poller that starts reads `chief.env` and works like one that `tos chief start` started, and `tos chief stop` and `tos chief start` find it. The poller's process is `python3 ~/.local/share/termos/chief/chief.py poll`, which is what `ps` shows. Up to tos 0.4.24 the second restart typed that line back, and the poller it started read no settings and did nothing, without saying so ([finding](findings/2026-12-29-restored-poller-loses-settings.md), [plan](plans/2026-12-29-restored-poller-settings.md)). The tabs chief opened come back the same way, as `tos chief run-issue …` and `tos chief run …`.
 - **The tab was named `poller` until tos 0.4.22.** A poller that an older tos started keeps running in its `poller` tab after `tos update`. `tos chief stop` still finds it there, and `tos chief start` gives that tab the name `tos-chief` without stopping the poller.
 - **chief never starts, deletes or renames a session of yours.** If the session it joined isn't running any more, commands that need it say so. Its own `chief` session it starts when needed, as before.
 - `SESSION=<name>` pins the session. `SESSION=chief` gives the old behaviour: always chief's own session, in the background.
@@ -433,3 +434,11 @@ For PR 487 that tab starts with "Review PR #487 with /review, and wait for me be
   - `cache/claude-settings.json`: the generated tab settings (hooks and read-only allows)
   - `cache/claude-settings-issue.json`: the same for an issue's tab, plus the docs pane's hook, because Claude
     Code uses only the last settings file it is given, and this one comes after `tos claude`'s own
+- **The script,** in `~/.local/share/termos/chief/`. `tos chief` writes these files, and writes one again when the
+  `tos` you run holds a different one:
+  - `chief.py`: the script. Start it as `tos chief …`, which tells it where your settings and its state are.
+    Started by its file name, it starts again as `tos chief …` by itself, and never looks for settings in this
+    folder.
+  - `tos-path`: the path of the `tos` that wrote these files, which is how the script finds `tos` then
+  - `config.example.env`: what `tos chief init` copies to `chief.env`
+  - `issues-CLAUDE.md`: what the poller copies to the issue queue's folder
