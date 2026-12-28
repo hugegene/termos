@@ -232,12 +232,21 @@ fn spawn_worker(id: PaneId, tx: Sender<Ev>, latest: Arc<AtomicU64>) -> Sender<Re
                 Job::Preview { show_hidden } => {
                     let preview = match req.kind {
                         // A folder's preview lists what the file list would show inside it.
-                        Kind::Dir => finder_core::list_dir(&req.path, show_hidden)
-                            .map_or_else(|e| Preview::Error(e.to_string()), Preview::Dir),
-                        _ => finder_core::load_preview(&req.path, &req.kind, Limits::default()),
+                        Kind::Dir => Some(
+                            finder_core::list_dir(&req.path, show_hidden)
+                                .map_or_else(|e| Preview::Error(e.to_string()), Preview::Dir),
+                        ),
+                        // A separate program draws an SVG, and a newer request stops it: then there's no view.
+                        Kind::Svg => {
+                            let cancel = || latest.load(Ordering::Relaxed) != req.seq;
+                            finder_core::svg_preview(&req.path, Limits::default(), &cancel)
+                        }
+                        _ => Some(finder_core::load_preview(&req.path, &req.kind, Limits::default())),
                     };
-                    let view = view::build(preview, &req.kind, req.size, req.width);
-                    Some(FinderEvent::View { path: req.path, width: req.width, view })
+                    preview.map(|preview| {
+                        let view = view::build(preview, &req.kind, req.size, req.width);
+                        FinderEvent::View { path: req.path, width: req.width, view }
+                    })
                 }
                 Job::Pdf(job) => {
                     let send = |ev| {
@@ -1503,10 +1512,12 @@ impl Finder {
             };
         }
         // Text to scroll, or a picture, a video or nothing much.
-        let pages = matches!(
-            self.preview_kind,
-            Some(Kind::Markdown | Kind::Html | Kind::Text { .. } | Kind::Docx | Kind::Pptx | Kind::Dir)
-        );
+        let pages = match self.preview_kind {
+            Some(Kind::Markdown | Kind::Html | Kind::Text { .. } | Kind::Docx | Kind::Pptx | Kind::Dir) => true,
+            // An SVG is a picture, or its text when it couldn't be drawn.
+            Some(Kind::Svg) => self.view.as_ref().is_some_and(|v| matches!(v.body, Body::Lines(_))),
+            _ => false,
+        };
         match (pages, back) {
             (true, false) => "o app · [ ] page · / find · ←→ focus · v select",
             (true, true) => "o app · [ ] page · / find · Backspace back · ←→ focus · v select",
@@ -2095,6 +2106,57 @@ mod tests {
         }
         preview_key(&mut f, KeyCode::Char('v'), none);
         assert_eq!(f.selection.as_ref().map(|s| s.anchor.0), Some(10));
+    }
+
+    /// Plan: docs/plans/2026-12-28-svg-preview.md.
+    #[test]
+    fn an_svg_previews_as_a_picture_or_else_as_its_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 200 100\">\n<rect width=\"100\" height=\"100\"/>\n</svg>\n";
+        std::fs::write(dir.path().join("a.svg"), svg).unwrap();
+        // Cut off in a tag: no program can draw it.
+        std::fs::write(dir.path().join("b.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\">\n<rect wid").unwrap();
+        let (mut f, rx) = finder(dir.path(), false);
+        f.resize_preview(Rect::new(30, 0, 40, 10), (8, 16));
+        let wait = |f: &mut Finder| {
+            while f.view.is_none() {
+                if let Ev::Finder(_, ev) = rx.recv_timeout(Duration::from_secs(10)).expect("a preview") {
+                    f.on_event(ev);
+                }
+            }
+        };
+        wait(&mut f);
+        assert_eq!(f.preview_kind, Some(Kind::Svg));
+        let view = f.view.as_ref().unwrap();
+        match &view.body {
+            // Drawn: a picture to look at, with the size the file gives itself.
+            Body::Image(img, _) => {
+                assert_eq!((img.width(), img.height()), (1600, 800));
+                assert_eq!(view.info, format!("svg · 200×100 · {} B", svg.len()));
+                assert_eq!(f.hint(true), "o app · ←→ focus");
+            }
+            // No rsvg-convert, and no ffmpeg that draws SVG: its text, as before, and what to install.
+            Body::Lines(_) => {
+                assert!(view.info.starts_with("svg · as text: drawing it needs rsvg-convert ("), "{}", view.info);
+                assert_eq!(f.hint(true), "o app · [ ] page · / find · ←→ focus · v select");
+            }
+        }
+
+        // The broken one is text on every machine, to scroll, find in and select from like any text.
+        key(&mut f, 'j');
+        wait(&mut f);
+        let view = f.view.as_ref().unwrap();
+        assert!(view.info.starts_with("svg · as text: "), "{}", view.info);
+        let Body::Lines(lines) = &view.body else { panic!("a broken SVG was drawn") };
+        assert_eq!(lines.len(), 2);
+        assert_eq!(f.hint(true), "o app · [ ] page · / find · ←→ focus · v select");
+        let none = KeyModifiers::NONE;
+        preview_key(&mut f, KeyCode::Char('/'), none);
+        type_keys(&mut f, "rect");
+        preview_key(&mut f, KeyCode::Enter, none);
+        preview_key(&mut f, KeyCode::Char('v'), none);
+        let (text, what) = copied(preview_key(&mut f, KeyCode::Char('y'), none));
+        assert_eq!((text.as_str(), what.as_str()), ("<rect wid", "1 line"));
     }
 
     /// Plan: docs/plans/2026-12-27-finder-view-only.md.

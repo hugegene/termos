@@ -81,9 +81,11 @@ pub fn build(preview: Preview, kind: &Kind, size: Option<u64>, width: u16) -> Vi
             }
             View::lines(info(&format!("{} rows", rows.len())), lines)
         }
-        Preview::Image { thumbnail, width: w, height: h } => {
+        Preview::Image { thumbnail, size } => {
             let body = Body::Image(Arc::new(thumbnail), next_image_id());
-            View { info: info(&format!("{w}×{h}")), body, links: Vec::new(), sheets: None, gutter: 0 }
+            // An SVG file that states no size has none to show.
+            let size = size.map(|(w, h)| format!("{w}×{h}")).unwrap_or_default();
+            View { info: info(&size), body, links: Vec::new(), sheets: None, gutter: 0 }
         }
         Preview::Pdf { info: doc, pages, truncated } => {
             let (mut lines, _) = super::pdf::text_lines(1, &pages, width);
@@ -134,13 +136,14 @@ pub fn build(preview: Preview, kind: &Kind, size: Option<u64>, width: u16) -> Vi
                 gutter: 0,
             }
         }
-        Preview::Text { text, syntax, truncated } => {
+        Preview::Text { text, syntax, truncated, note } => {
             let (mut lines, gutter) = code_lines(&text, syntax.as_deref());
             if truncated {
                 // Lined up with the code, past the gutter.
                 lines.push(Line::styled(format!("{:gutter$}… the preview stops here (file too large)", ""), dim()));
             }
-            View { gutter, ..View::lines(info(""), lines) }
+            // The note says why this is text: "svg · as text: drawing it needs rsvg-convert (…) · 974 B".
+            View { gutter, ..View::lines(info(note.as_deref().unwrap_or("")), lines) }
         }
         Preview::Binary { size } => {
             View::lines(info(""), vec![Line::styled(format!("binary file, {}", human_size(size)), dim())])
@@ -851,6 +854,30 @@ mod tests {
                 "  code",
             ]
         );
+    }
+
+    #[test]
+    fn a_pictures_header_has_its_kind_and_size() {
+        let picture = |size| Preview::Image { thumbnail: RgbImage::new(4, 2), size };
+        assert_eq!(build(picture(Some((200, 100))), &Kind::Image, Some(1536), 80).info, "image · 200×100 · 1.5 KB");
+        // An SVG file's size is the one it gives itself, and some give none.
+        assert_eq!(build(picture(Some((64, 64))), &Kind::Svg, Some(974), 80).info, "svg · 64×64 · 974 B");
+        assert_eq!(build(picture(None), &Kind::Svg, Some(974), 80).info, "svg · 974 B");
+    }
+
+    #[test]
+    fn an_svg_shown_as_text_says_why() {
+        let note = Some("as text: drawing it needs rsvg-convert (package librsvg2-bin)".to_owned());
+        let preview = Preview::Text { text: "<svg/>\n".into(), syntax: Some("svg".into()), truncated: false, note };
+        let view = build(preview, &Kind::Svg, Some(974), 80);
+        assert_eq!(view.info, "svg · as text: drawing it needs rsvg-convert (package librsvg2-bin) · 974 B");
+        // The text itself is a code file's: numbered lines.
+        let Body::Lines(lines) = &view.body else { panic!("not text") };
+        assert_eq!(text(lines), ["1 │ <svg/>"]);
+        assert_eq!(view.gutter, 4);
+        // Any other text has no note.
+        let preview = Preview::Text { text: "hi\n".into(), syntax: None, truncated: false, note: None };
+        assert_eq!(build(preview, &Kind::Text { syntax: None }, Some(3), 80).info, "text · 3 B");
     }
 
     #[test]

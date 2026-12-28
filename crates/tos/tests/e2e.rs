@@ -1692,12 +1692,18 @@ fn example_extension_runs() {
 
 /// Opens a finder on a folder holding one picture, with images forced to `protocol`.
 fn finder_with_picture(name: &str, protocol: &str) -> (Env, Screen) {
+    let img = image::RgbImage::from_fn(200, 100, |x, _| image::Rgb([if x < 100 { 255 } else { 0 }, 0, 128]));
+    finder_with_file(name, protocol, &|folder| img.save(folder.join("pic.png")).unwrap(), "200×100")
+}
+
+/// Opens a finder on a folder holding the one file `write` puts there, with images forced to `protocol`, and
+/// waits for `shown` in its preview's header.
+fn finder_with_file(name: &str, protocol: &str, write: &dyn Fn(&Path), shown: &str) -> (Env, Screen) {
     let mut env = Env::new(name);
     env.set("TOS_IMAGES", protocol);
     let files = env.root.join("pics");
     fs::create_dir_all(&files).unwrap();
-    let img = image::RgbImage::from_fn(200, 100, |x, _| image::Rgb([if x < 100 { 255 } else { 0 }, 0, 128]));
-    img.save(files.join("pic.png")).unwrap();
+    write(&files);
     env.tos(&["start"]);
     let out = Command::new(TOS)
         .args(["-s", &env.session, "finder", files.to_str().unwrap()])
@@ -1707,7 +1713,7 @@ fn finder_with_picture(name: &str, protocol: &str) -> (Env, Screen) {
         .unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let s = env.attach(100, 30);
-    s.wait_for("200×100");
+    s.wait_for(shown);
     (env, s)
 }
 
@@ -1718,6 +1724,34 @@ fn images_as_blocks_or_real() {
     s.wait_for("▀");
     // kitty: blocks stand in while the picture is encoded, then the cells are left for the image.
     let (_env2, s2) = finder_with_picture("e2e-kitty", "kitty");
+    s2.wait_until("the image placed instead of blocks", |t| !t.contains('▀'));
+}
+
+/// Plan: docs/plans/2026-12-28-svg-preview.md.
+#[test]
+fn svg_files_are_pictures() {
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../finder-core/tests/data");
+    let copy = |folder: &Path| {
+        fs::copy(data.join("shapes.svg"), folder.join("shapes.svg")).unwrap();
+    };
+    // Like finder-core's SVG tests, drawing needs rsvg-convert, or an ffmpeg built with librsvg.
+    let ffmpeg = Command::new("ffmpeg").args(["-hide_banner", "-decoders"]).output();
+    let draws = Command::new("rsvg-convert").arg("--version").output().is_ok()
+        || ffmpeg.is_ok_and(|out| String::from_utf8_lossy(&out.stdout).contains("librsvg"));
+    if !draws {
+        // Without them the file's text shows, as it did before SVG files were drawn, and the header says why.
+        eprintln!("skipped the picture: neither rsvg-convert nor an ffmpeg with librsvg is installed");
+        let (_env, s) = finder_with_file("e2e-svg-text", "blocks", &copy, "svg · as text: drawing it needs");
+        s.wait_for("<svg xmlns");
+        return;
+    }
+    // The header has the size the file gives itself (its viewBox), and the picture is drawn in blocks, not as
+    // the file's text.
+    let (_env, s) = finder_with_file("e2e-svg", "blocks", &copy, "svg · 200×100");
+    s.wait_for("▀");
+    assert!(!s.text().contains("<svg"), "{}", s.text());
+    // In a terminal with real images, the cells are left for the picture.
+    let (_env2, s2) = finder_with_file("e2e-svg-kitty", "kitty", &copy, "svg · 200×100");
     s2.wait_until("the image placed instead of blocks", |t| !t.contains('▀'));
 }
 

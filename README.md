@@ -120,7 +120,7 @@ Upgrade with `tos update`.
   version that started it: `tos restart`, typed in one of its panes, ends it and brings it back in the same
   terminal on the new version, with its tabs and panes restored.
 - **Optional programs:** Neovim (for `tos edit` and editing the scrollback; without it, nano), poppler (PDF),
-  ffmpeg (video previews), mpv
+  ffmpeg (video previews), rsvg-convert (SVG pictures, where ffmpeg can't draw them), mpv
   (playing videos) and gio or trash.
   `tos` names the package when one is missing.
 
@@ -218,6 +218,10 @@ WezTerm, iTerm2, xterm with sixel), and as coloured blocks elsewhere. Force one 
 around in: arrows move, `v` (or `V` for whole rows, or a mouse drag) selects a range of cells, and `y` or `Ctrl+c`
 copies it as tab-separated text, which spreadsheet apps paste as cells. `q` or `Ctrl+e` closes it. The grid
 doesn't change the file.
+
+**SVG files** show as the picture they draw, on white. This needs `rsvg-convert`
+(`sudo apt install librsvg2-bin`, or `brew install librsvg` on macOS), or an ffmpeg built with librsvg, as
+Ubuntu's is. With neither, or when the file is broken, an SVG shows as its text, and the preview's header says why.
 
 **PDFs** in the finder show their text; `t` shows each page as an image (`+`/`-` zoom, `0` fit width), and `t`
 again goes back to the text. `[` `]` page in both. This needs poppler (`sudo apt install poppler-utils`, or

@@ -9,10 +9,13 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use tool::ToolError;
+
 pub mod link;
 pub mod office;
 pub mod pdf;
 pub mod sheet;
+pub mod svg;
 pub mod tool;
 pub mod video;
 
@@ -37,6 +40,8 @@ pub enum Kind {
         delimiter: u8,
     },
     Image,
+    /// An SVG file, shown as the picture it draws; known by its extension (`svg::EXTENSION`).
+    Svg,
     Pdf,
     /// A video, known by its extension (`video::EXTENSIONS`).
     Video,
@@ -65,6 +70,7 @@ impl Kind {
             Kind::Csv { delimiter: b'\t' } => "tsv",
             Kind::Csv { .. } => "csv",
             Kind::Image => "image",
+            Kind::Svg => "svg",
             Kind::Pdf => "pdf",
             Kind::Video => "video",
             Kind::Sheet(ext) | Kind::OldOffice(ext) => ext,
@@ -87,10 +93,11 @@ pub enum Preview {
         rows: Vec<Vec<String>>,
         truncated: bool,
     },
+    /// A picture, shrunk to `Limits::max_image_side`, and its own size in pixels. An SVG file that states no
+    /// size has none.
     Image {
         thumbnail: image::RgbImage,
-        width: u32,
-        height: u32,
+        size: Option<(u32, u32)>,
     },
     /// A PDF's text, one string per page, from page 1 up to `Limits::pdf_text_pages` pages. `truncated` says
     /// the text stopped at `Limits::max_bytes`.
@@ -109,10 +116,12 @@ pub enum Preview {
     Sheet(sheet::Sheet),
     /// A Word or PowerPoint file as Markdown.
     Office(office::Document),
+    /// `note` says why a file that shows another way is here as its text: an SVG that couldn't be drawn.
     Text {
         text: String,
         syntax: Option<String>,
         truncated: bool,
+        note: Option<String>,
     },
     Binary {
         size: u64,
@@ -219,6 +228,7 @@ pub fn detect(path: &Path) -> Kind {
         "csv" => return Kind::Csv { delimiter: b',' },
         "tsv" => return Kind::Csv { delimiter: b'\t' },
         e if IMAGE_EXTS.contains(&e) => return Kind::Image,
+        svg::EXTENSION => return Kind::Svg,
         "pdf" => return Kind::Pdf,
         e if video::EXTENSIONS.contains(&e) => return Kind::Video,
         "docx" => return Kind::Docx,
@@ -302,11 +312,12 @@ fn load(path: &Path, kind: &Kind, limits: Limits) -> io::Result<Preview> {
             let (width, height) = (img.width(), img.height());
             let side = limits.max_image_side;
             let thumb = if width > side || height > side { img.thumbnail(side, side) } else { img };
-            Preview::Image { thumbnail: thumb.to_rgb8(), width, height }
+            Preview::Image { thumbnail: thumb.to_rgb8(), size: Some((width, height)) }
         }
+        Kind::Svg => svg_preview(path, limits, &|| false).ok_or_else(|| io::Error::other(ToolError::Cancelled))?,
         Kind::Text { syntax } => {
             let (text, truncated) = read_text(path, limits.max_bytes)?;
-            Preview::Text { text, syntax: syntax.clone(), truncated }
+            Preview::Text { text, syntax: syntax.clone(), truncated, note: None }
         }
         Kind::Pdf => {
             let never = || false;
@@ -328,6 +339,24 @@ fn load(path: &Path, kind: &Kind, limits: Limits) -> io::Result<Preview> {
             return Err(io::Error::other(format!(".{ext} isn't supported, only .{ext}x")));
         }
         Kind::Binary => Preview::Binary { size: fs::metadata(path)?.len() },
+    })
+}
+
+/// An SVG file's preview: the picture it draws. When it can't be drawn (no program to draw it, a broken file,
+/// one that's too slow), its text, as before SVG files were drawn, with the reason as the note. `None` if
+/// `cancel` stopped the program that was drawing it.
+pub fn svg_preview(path: &Path, limits: Limits, cancel: &dyn Fn() -> bool) -> Option<Preview> {
+    let why = match svg::draw(path, &limits, cancel) {
+        Ok(drawn) => return Some(Preview::Image { thumbnail: drawn.image, size: drawn.size }),
+        Err(ToolError::Cancelled) => return None,
+        Err(e) => e,
+    };
+    Some(match read_text(path, limits.max_bytes) {
+        Ok((text, truncated)) => {
+            let note = Some(format!("as text: {why}"));
+            Preview::Text { text, syntax: Some(svg::EXTENSION.to_owned()), truncated, note }
+        }
+        Err(e) => Preview::Error(e.to_string()),
     })
 }
 
@@ -448,6 +477,11 @@ mod tests {
         assert_eq!(detect(&p("download")), Kind::Pdf);
         fs::write(p("clip.MOV"), "").unwrap();
         fs::write(p("types.ts"), "export {}").unwrap();
+        fs::write(p("logo.SVG"), "<svg/>").unwrap();
+        fs::write(p("logo.svgz"), [0x1f, 0x8b, 0]).unwrap();
+        assert_eq!(detect(&p("logo.SVG")), Kind::Svg);
+        assert_eq!(detect(&p("logo.svgz")), Kind::Binary);
+        assert_eq!(Kind::Svg.label(), "svg");
         assert_eq!(detect(&p("clip.MOV")), Kind::Video);
         assert_eq!(detect(&p("types.ts")), Kind::Text { syntax: Some("ts".into()) });
         for (name, kind) in [
@@ -481,6 +515,72 @@ mod tests {
             Preview::Html(md) => assert!(md.contains("# Title") && md.contains("**you**"), "{md}"),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn the_six_picture_types_are_pictures() {
+        let dir = tempfile::tempdir().unwrap();
+        let img = image::RgbImage::from_pixel(6, 4, image::Rgb([200, 30, 30]));
+        for ext in ["png", "jpg", "jpeg", "gif", "webp", "bmp"] {
+            let path = dir.path().join(format!("pic.{ext}"));
+            img.save(&path).unwrap();
+            assert_eq!(detect(&path), Kind::Image, "{ext}");
+            match load_preview(&path, &Kind::Image, Limits::default()) {
+                Preview::Image { thumbnail, size } => {
+                    assert_eq!(size, Some((6, 4)), "{ext}");
+                    assert_eq!((thumbnail.width(), thumbnail.height()), (6, 4), "{ext}");
+                }
+                other => panic!("{ext}: {other:?}"),
+            }
+        }
+        // A picture bigger than the limit is shrunk, and the header still has its own size.
+        let path = dir.path().join("big.png");
+        image::RgbImage::new(40, 20).save(&path).unwrap();
+        match load_preview(&path, &Kind::Image, Limits { max_image_side: 10, ..Limits::default() }) {
+            Preview::Image { thumbnail, size } => {
+                assert_eq!(size, Some((40, 20)));
+                assert_eq!((thumbnail.width(), thumbnail.height()), (10, 5));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_svg_is_a_picture_or_else_its_text() {
+        // Drawn, if a program that draws SVG is installed; if none is, its text, with what to install.
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/shapes.svg");
+        match load_preview(&path, &detect(&path), Limits::default()) {
+            Preview::Image { thumbnail, size } => {
+                assert_eq!(size, Some((200, 100)));
+                assert_eq!((thumbnail.width(), thumbnail.height()), (1600, 800));
+            }
+            Preview::Text { text, note, .. } => {
+                assert!(text.starts_with("<svg "), "{text}");
+                assert!(note.unwrap().starts_with("as text: drawing it needs rsvg-convert ("));
+            }
+            other => panic!("{other:?}"),
+        }
+        // A file that can't be drawn shows as its text, as every SVG did before, with the reason.
+        let dir = tempfile::tempdir().unwrap();
+        let broken = dir.path().join("broken.svg");
+        fs::write(&broken, "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect wid").unwrap();
+        match load_preview(&broken, &detect(&broken), Limits { max_bytes: 20, ..Limits::default() }) {
+            Preview::Text { text, syntax, truncated, note } => {
+                assert_eq!(text, "<svg xmlns=\"http://w");
+                assert_eq!(syntax.as_deref(), Some("svg"));
+                assert!(truncated);
+                assert!(note.unwrap().starts_with("as text: "));
+            }
+            other => panic!("{other:?}"),
+        }
+        // A newer request stops the drawing, and then there's nothing to show. (With no program to stop, the text.)
+        match svg_preview(&path, Limits::default(), &|| true) {
+            None => {}
+            Some(Preview::Text { note: Some(note), .. }) => assert!(note.contains("needs rsvg-convert"), "{note}"),
+            other => panic!("{other:?}"),
+        }
+        // A file that's gone can't be read as text either.
+        assert!(matches!(load_preview(&dir.path().join("gone.svg"), &Kind::Svg, Limits::default()), Preview::Error(_)));
     }
 
     #[test]

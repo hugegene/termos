@@ -21,6 +21,7 @@ Some previews use other programs if they're installed. When one is missing, `tos
 - Neovim: `tos edit FILE`, and editing a pane's scrollback
 - poppler: PDF previews
 - ffmpeg: video previews
+- rsvg-convert (librsvg), or an ffmpeg built with librsvg: SVG files as pictures
 - gio or trash: deleting to the trash
 - Python 3.9 or newer, the GitHub CLI and Claude Code: `tos chief`, which opens a Claude tab for each pull
   request that needs you
