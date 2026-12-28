@@ -2732,6 +2732,42 @@ fn docs_pane_lists_the_repository() {
     s.wait_until("the guide again", |t| t.contains("How to use it.") && t.contains("docs · 2 · f follows · Esc lists"));
 }
 
+/// The docs pane's list is by folder, then last modified, and a file modified on disk moves up in its folder.
+/// Plan: docs/plans/2026-12-29-docs-pane-sorted-by-folder.md.
+#[test]
+fn docs_pane_sorts_by_folder_then_modified() {
+    let env = Env::new("e2e-docssort");
+    let work = env.root.join("work");
+    let hours_ago = |f: &str, h: u64| {
+        let path = work.join(f);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "# Text\n").unwrap();
+        let file = fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(std::time::SystemTime::now() - Duration::from_secs(h * 3600)).unwrap();
+    };
+    hours_ago("README.md", 1);
+    hours_ago("docs/plans/a.md", 5);
+    hours_ago("docs/cli/c.md", 4);
+    hours_ago("docs/plans/b.md", 3);
+    let s = env.attach(120, 30);
+    s.wait_for("$");
+    s.send(format!("cd {}\r", work.display()).as_bytes());
+    sleep(Duration::from_millis(300));
+    s.send(b"\x14");
+    s.send(b"d");
+    let in_order = |t: &str, files: [&str; 4]| {
+        let at: Vec<_> = files.iter().map(|f| t.find(&format!("▸ {f}"))).collect();
+        at.iter().all(Option::is_some) && at.is_sorted()
+    };
+    s.wait_until("by folder, then modified", |t| {
+        in_order(t, ["docs/cli/c.md", "docs/plans/b.md", "docs/plans/a.md", "README.md"])
+    });
+    hours_ago("docs/plans/a.md", 0);
+    s.wait_until("a.md above b.md", |t| {
+        in_order(t, ["docs/cli/c.md", "docs/plans/a.md", "docs/plans/b.md", "README.md"])
+    });
+}
+
 #[test]
 fn agent_launchers_add_their_hook() {
     let env = Env::new("e2e-launch");

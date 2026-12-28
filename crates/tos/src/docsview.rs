@@ -1,22 +1,23 @@
 //! `tos docs --list FILE`: the docs pane's program. It follows the list that the server appends to (one JSON
 //! line per Markdown file an agent wrote, `server/docs_pane.rs`) and shows the files as an accordion: a header
-//! line per file, newest first, and one file open below its header, drawn with the finder's Markdown renderer.
-//! Below the agent's files come the other Markdown files of the git repository the pane starts in (or of its
-//! folder, outside a repository), listed again by a thread of their own.
+//! line per file, and one file open below its header, drawn with the finder's Markdown renderer. With the agent's
+//! files come the other Markdown files of the git repository the pane starts in (or of its folder, outside a
+//! repository), listed again by a thread of their own. The list is sorted by folder, then by last modified.
 //! Text in the open file is selected and copied as in the finder's preview, with the same code (`select.rs`);
 //! being a program, it copies by writing OSC 52, which `tos` passes on to the clipboard.
 //! In the list, `/` filters the headers by path, with the finder's matching, and by title and text (`search.rs`).
 //! With a file open, `/` finds a word in it, as in the finder's preview: every match is highlighted, and `n` and
 //! `N` go through them (`find.rs`, shared with the preview); a file opened from a match in its text starts so.
 //! While following, the file the agent wrote last shows alone, as if filtered for it. `Backspace` goes back to
-//! what showed before, and `t` lists the files by folder.
+//! what showed before, and `t` folds each folder into one line.
 //! Plans: docs/plans/2026-11-17-agent-plan-pane.md, docs/plans/2026-11-21-preview-select-copy.md,
 //! docs/plans/2026-11-23-docs-pane-filter.md, docs/plans/2026-11-27-docs-pane-follow-filter.md,
 //! docs/plans/2026-12-12-docs-pane-back-and-search.md, docs/plans/2026-12-12-find-in-preview-and-docs.md,
-//! docs/plans/2026-12-14-docs-pane-drag-scroll.md.
+//! docs/plans/2026-12-14-docs-pane-drag-scroll.md, docs/plans/2026-12-29-docs-pane-sorted-by-folder.md.
 
 mod search;
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::io::{self, Stdout};
@@ -55,6 +56,10 @@ const RELIST_GAP: Duration = Duration::from_secs(2);
 const WALK_DEPTH: usize = 3;
 const WALK_DIRS: usize = 1000;
 const WALK_FILES: usize = 1000;
+/// The listed files' folders are watched, up to this many folders (an estimate), so that a change re-sorts the list
+/// at once. Not on macOS, where adding each folder restarts the watcher's event stream: there, the next listing
+/// notices the change.
+const WATCH_DIRS: usize = if cfg!(target_os = "macos") { 0 } else { 200 };
 /// How many steps `Backspace` can go back (an estimate).
 const HISTORY: usize = 50;
 /// The text is searched once the filter is this long: shorter, nearly every file has it.
@@ -73,6 +78,8 @@ pub struct Entry {
     /// When the agent last wrote it (seconds since 1970, from the list); for the folder's other files, when
     /// they last changed as they were listed.
     pub written: f64,
+    /// When the file was last modified, which the list is sorted by within a folder.
+    pub modified: Option<SystemTime>,
     /// The file's modification time when it was last on screen, open, or when it was listed.
     pub seen: Option<SystemTime>,
     /// The agent wrote it, rather than it being one of the folder's other files.
@@ -104,8 +111,8 @@ struct Step {
     following: bool,
     /// The open file's scroll position.
     scroll: usize,
-    /// A file `x` dropped from what showed, and where it was in the list: going back puts it back.
-    dropped: Option<(usize, Entry)>,
+    /// A file `x` dropped from what showed: going back puts it back.
+    dropped: Option<Entry>,
 }
 
 impl Step {
@@ -204,7 +211,7 @@ fn folder_of(label: &str) -> &str {
 /// The accordion's state.
 #[derive(Default)]
 pub struct Docs {
-    /// Newest first, in the order files first appeared.
+    /// Sorted by folder, then most recently modified first (`arrange`).
     pub entries: Vec<Entry>,
     /// The open section.
     pub open: Option<usize>,
@@ -236,8 +243,6 @@ pub struct Docs {
     note: Option<String>,
     /// The folder whose Markdown files are listed: the git repository the pane is in, or the pane's folder.
     root: Option<PathBuf>,
-    /// The folder has been listed once: files found later are new, and go on top.
-    listed: bool,
     /// Files dropped with `x`: listing the folder again doesn't bring them back, the agent writing them does.
     dropped: HashSet<PathBuf>,
     /// With nothing open, the list of headers: the first one on screen, and how many rows it had last time.
@@ -251,8 +256,8 @@ pub struct Docs {
     pin: Option<PathBuf>,
     /// What showed before each change, newest last, for `Backspace`.
     history: Vec<Step>,
-    /// The file `x` dropped while handling this key, and where it was, for `history`.
-    just_dropped: Option<(usize, Entry)>,
+    /// The file `x` dropped while handling this key, for `history`.
+    just_dropped: Option<Entry>,
     /// Each file's title, its first `# ` heading, from the lister.
     titles: HashMap<PathBuf, String>,
     /// The files whose text has the filter's words, and the line that shows; for the filter `text_for`.
@@ -262,7 +267,7 @@ pub struct Docs {
     asked: Option<String>,
     /// The words found in the open file: typed after `/` there, or the filter's, in the file that opened from it.
     find: Option<Finding>,
-    /// `t`: the list by folder, each folder folded unless in `unfolded`.
+    /// `t`: one line per folder, each folder folded unless in `unfolded`.
     by_folder: bool,
     unfolded: HashSet<String>,
     /// In the list by folder, the highlighted folder header (rather than `sel`'s file).
@@ -437,24 +442,18 @@ impl Docs {
             let cwd = v["cwd"].as_str().map(Path::new);
             let t = v["t"].as_f64().unwrap_or_else(now_secs);
             self.dropped.remove(&path);
+            let modified = mtime(&path);
             let i = match self.entries.iter().position(|e| e.path == path) {
-                Some(i) if self.entries[i].by_agent => {
-                    self.entries[i].written = t;
-                    i
-                }
-                // One of the folder's files, written by the agent for the first time: it joins the agent's, on top.
-                Some(i) => {
-                    self.move_to_top(i);
-                    self.entries[0].by_agent = true;
-                    self.entries[0].written = t;
-                    0
-                }
+                Some(i) => i,
                 None => {
                     let label = label(&path, self.root.as_deref(), cwd);
-                    self.insert_top(Entry { path, label, written: t, seen: None, by_agent: true });
-                    0
+                    self.entries.push(Entry { path, label, written: t, modified, seen: None, by_agent: true });
+                    self.entries.len() - 1
                 }
             };
+            let e = &mut self.entries[i];
+            (e.by_agent, e.written, e.modified) = (true, t, modified);
+            let i = self.arrange(i);
             if self.following {
                 self.follow_to(i);
             }
@@ -486,61 +485,50 @@ impl Docs {
         self.pin.is_some() || !self.filter.is_empty()
     }
 
-    /// Adds the folder's Markdown files that aren't listed yet. The first listing goes below the agent's files,
-    /// most recently changed first; files that later listings find are new, so they go on top.
+    /// Adds the folder's Markdown files that aren't listed yet.
     pub fn add_files(&mut self, files: Vec<PathBuf>) {
         let known: HashSet<&Path> = self.entries.iter().map(|e| e.path.as_path()).collect();
-        let mut new: Vec<(Option<SystemTime>, PathBuf)> = files
-            .into_iter()
-            .filter(|f| !known.contains(f.as_path()) && !self.dropped.contains(f))
-            .map(|f| (mtime(&f), f))
-            .collect();
-        new.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-        let root = self.root.clone();
-        let entry = |(m, path): (Option<SystemTime>, PathBuf)| Entry {
-            label: label(&path, root.as_deref(), None),
-            written: m.map_or(0.0, secs),
-            seen: m,
-            by_agent: false,
-            path,
-        };
-        if self.listed {
-            for item in new.into_iter().rev() {
-                self.insert_top(entry(item));
-            }
-        } else {
-            self.entries.extend(new.into_iter().map(entry));
-            self.listed = true;
+        let new: Vec<PathBuf> =
+            files.into_iter().filter(|f| !known.contains(f.as_path()) && !self.dropped.contains(f)).collect();
+        let first = self.entries.is_empty();
+        for path in new {
+            let m = mtime(&path);
+            let label = label(&path, self.root.as_deref(), None);
+            let written = m.map_or(0.0, secs);
+            self.entries.push(Entry { path, label, written, modified: m, seen: m, by_agent: false });
+        }
+        self.arrange(0);
+        // The first files listed: the highlight starts at the top.
+        if first {
+            self.sel = 0;
         }
     }
 
-    /// Puts a new entry on top; the open and highlighted ones stay the same files.
-    fn insert_top(&mut self, e: Entry) {
-        self.insert_at(0, e);
-        if self.list_top > 0 {
-            self.list_top += 1;
-        }
-    }
-
-    /// Puts an entry at `at`; the open and highlighted ones stay the same files.
-    fn insert_at(&mut self, at: usize, e: Entry) {
-        self.entries.insert(at, e);
-        let shift = |x: usize| if x >= at { x + 1 } else { x };
-        self.open = self.open.map(shift);
-        self.sel = if self.entries.len() > 1 { shift(self.sel) } else { 0 };
-    }
-
-    /// Moves entry `i` to the top; the open and highlighted ones stay the same files.
-    fn move_to_top(&mut self, i: usize) {
-        let e = self.entries.remove(i);
-        self.entries.insert(0, e);
-        let moved = |x: usize| match x {
-            x if x == i => 0,
-            x if x < i => x + 1,
-            x => x,
+    /// Sorts the entries: by folder in alphabetical order, the top folder's files last, and in a folder the most
+    /// recently modified first. The open and highlighted ones stay the same files, and so do those on screen, for
+    /// a click before the next draw. Returns where entry `i` went.
+    fn arrange(&mut self, i: usize) -> usize {
+        let compare = |a: &Entry, b: &Entry| {
+            let (fa, fb) = (folder_of(&a.label), folder_of(&b.label));
+            (fa.is_empty(), fa, Reverse(a.modified), &a.label).cmp(&(fb.is_empty(), fb, Reverse(b.modified), &b.label))
         };
+        if self.entries.is_sorted_by(|a, b| compare(a, b).is_le()) {
+            return i;
+        }
+        let mut order: Vec<(usize, Entry)> = std::mem::take(&mut self.entries).into_iter().enumerate().collect();
+        order.sort_by(|a, b| compare(&a.1, &b.1));
+        let mut to = vec![0; order.len()];
+        for (new, (old, _)) in order.iter().enumerate() {
+            to[*old] = new;
+        }
+        self.entries = order.into_iter().map(|(_, e)| e).collect();
+        let moved = |x: usize| to.get(x).copied().unwrap_or(x);
         self.open = self.open.map(moved);
         self.sel = moved(self.sel);
+        for (_, x) in &mut self.header_rows {
+            *x = moved(*x);
+        }
+        moved(i)
     }
 
     /// The entries whose headers show, in order, and why: all of them; with a filter, those whose path has its
@@ -573,12 +561,12 @@ impl Docs {
         out
     }
 
-    /// The list is by folder: `t`, with no filter and not following's single file.
+    /// The list has a line per folder: `t`, with no filter and not following's single file.
     fn grouped(&self) -> bool {
         self.by_folder && !self.filtered() && self.typing.is_none()
     }
 
-    /// The lines of the list, in order. By folder: the agent's files on top, then each folder in alphabetical
+    /// The lines of the list, in order. With a line per folder: the agent's files on top, then each folder in alphabetical
     /// order with its files under it when unfolded (or when one of them is open), then the top folder's files.
     fn items(&self) -> Vec<Item> {
         if !self.grouped() {
@@ -703,10 +691,11 @@ impl Docs {
             self.note = Some("nothing to go back to".into());
             return;
         };
-        if let Some((at, e)) = step.dropped {
+        if let Some(e) = step.dropped {
             self.dropped.remove(&e.path);
             if e.path.exists() && !self.entries.iter().any(|x| x.path == e.path) {
-                self.insert_at(at.min(self.entries.len()), e);
+                self.entries.push(e);
+                self.arrange(0);
             }
         }
         self.following = false;
@@ -834,16 +823,19 @@ impl Docs {
         self.list_top = 0;
     }
 
-    /// Drops files that no longer exist.
-    pub fn forget_deleted(&mut self) {
+    /// Drops files that no longer exist, and puts those modified since in their new place.
+    pub fn refresh(&mut self) {
         let mut i = 0;
         while i < self.entries.len() {
-            if self.entries[i].path.exists() {
-                i += 1;
-            } else {
-                self.remove(i);
+            match fs::metadata(&self.entries[i].path) {
+                Ok(m) => {
+                    self.entries[i].modified = m.modified().ok();
+                    i += 1;
+                }
+                Err(_) => self.remove(i),
             }
         }
+        self.arrange(0);
     }
 
     fn remove(&mut self, i: usize) {
@@ -1104,7 +1096,7 @@ impl Docs {
                     let name = e.path.file_name().map_or_else(|| e.label.clone(), |n| n.to_string_lossy().into_owned());
                     self.note = Some(format!("dropped {name} · ⌫ brings it back"));
                     self.dropped.insert(e.path.clone());
-                    self.just_dropped = Some((self.sel, e));
+                    self.just_dropped = Some(e);
                     self.remove(self.sel);
                     // The highlight goes to the header that took the dropped one's place.
                     let shown = self.shown();
@@ -1588,8 +1580,7 @@ impl Docs {
         let e = &self.entries[i];
         let m = mtime(&e.path);
         let changed = !is_open && m.is_some_and(|m| e.seen.is_none_or(|s| m > s));
-        // The agent's files: when it wrote them. The others: when they last changed.
-        let when = if e.by_agent { e.written } else { m.map_or(e.written, secs) };
+        let when = m.map_or(e.written, secs);
         let right = format!("{}{} ", if changed { "● " } else { "" }, age(when, now));
         let arrow = match (nested, is_open) {
             (false, true) => "▾ ",
@@ -1716,17 +1707,17 @@ pub fn run(list: PathBuf) -> anyhow::Result<()> {
     })
     .context("watching files")?;
     let mut watched: HashSet<PathBuf> = HashSet::new();
-    let mut watch = |dir: &Path, watcher: &mut notify::RecommendedWatcher| {
-        if watched.insert(dir.to_path_buf()) {
+    let mut watch = |dir: &Path, watcher: &mut notify::RecommendedWatcher, most: usize| {
+        if watched.len() < most && watched.insert(dir.to_path_buf()) {
             let _ = watcher.watch(dir, RecursiveMode::NonRecursive);
         }
     };
     if let Some(dir) = list.parent() {
-        watch(dir, &mut watcher);
+        watch(dir, &mut watcher, usize::MAX);
     }
     // The repository's top folder, not all of it: a recursive watch of target/ alone takes thousands of watches.
     if let Some(dir) = &root {
-        watch(dir, &mut watcher);
+        watch(dir, &mut watcher, usize::MAX);
     }
 
     terminal::enable_raw_mode()?;
@@ -1736,13 +1727,17 @@ pub fn run(list: PathBuf) -> anyhow::Result<()> {
     let mut docs = Docs::with_root(root);
     loop {
         docs.ingest(&fs::read_to_string(&list).unwrap_or_default());
-        docs.forget_deleted();
-        // The folders of the agent's files and of the open file, so that their changes redraw at once.
+        docs.refresh();
+        // The folders of the agent's files and of the open file, so that their changes redraw at once; then those of
+        // the other files, within WATCH_DIRS.
         let open = docs.open.and_then(|o| docs.entries.get(o));
         for e in docs.entries.iter().filter(|e| e.by_agent).chain(open) {
             if let Some(dir) = e.path.parent() {
-                watch(dir, &mut watcher);
+                watch(dir, &mut watcher, usize::MAX);
             }
+        }
+        for dir in docs.entries.iter().filter_map(|e| e.path.parent()) {
+            watch(dir, &mut watcher, WATCH_DIRS);
         }
         if let Some(q) = docs.search_wanted() {
             let _ = ask.send(q);
@@ -1799,6 +1794,13 @@ mod tests {
         format!("{}\n", serde_json::json!({ "path": path, "cwd": cwd, "t": t }))
     }
 
+    /// Writes a file last modified `t` seconds after 1970.
+    fn write_at(path: &Path, text: &str, t: u64) {
+        fs::write(path, text).unwrap();
+        let f = fs::File::options().write(true).open(path).unwrap();
+        f.set_modified(UNIX_EPOCH + Duration::from_secs(t)).unwrap();
+    }
+
     fn screen(docs: &mut Docs, w: u16, h: u16) -> Vec<String> {
         let area = Rect::new(0, 0, w, h);
         let mut buf = Buffer::empty(area);
@@ -1809,11 +1811,11 @@ mod tests {
     }
 
     #[test]
-    fn newest_first_and_following_opens_the_latest_write() {
+    fn following_opens_the_latest_write_and_esc_lists_it_first() {
         let dir = tempfile::tempdir().unwrap();
         let w = dir.path();
-        fs::write(w.join("a.md"), "# Alpha\n\nfirst file").unwrap();
-        fs::write(w.join("b.md"), "# Beta\n\nsecond file").unwrap();
+        write_at(&w.join("a.md"), "# Alpha\n\nfirst file", 990);
+        write_at(&w.join("b.md"), "# Beta\n\nsecond file", 995);
         let mut docs = Docs::new();
         let mut list = list_line(&w.join("a.md"), w, 990.0);
         docs.ingest(&list);
@@ -1830,10 +1832,11 @@ mod tests {
         assert!(rows[1].starts_with("▸ b.md") && rows[2].starts_with("▸ a.md"), "{rows:?}");
         assert_eq!((docs.open, docs.sel), (None, 0));
 
-        // a.md is written again: it doesn't move, and following opens it, alone, filling the pane.
+        // a.md is written again: it moves above b.md, and following opens it, alone, filling the pane.
+        write_at(&w.join("a.md"), "# Alpha\n\nfirst file", 999);
         list += &list_line(&w.join("a.md"), w, 999.0);
         docs.ingest(&list);
-        assert_eq!(labels(&docs), ["b.md", "a.md"]);
+        assert_eq!(labels(&docs), ["a.md", "b.md"]);
         let rows = screen(&mut docs, 40, 10);
         assert_eq!(rows[0], " /a.md · 1 of 2 · following · Esc lists");
         assert!(rows[1].starts_with("▾ a.md") && rows.iter().any(|r| r.contains("Alpha")), "{rows:?}");
@@ -1844,8 +1847,8 @@ mod tests {
     fn choosing_a_section_stops_following_and_marks_changes() {
         let dir = tempfile::tempdir().unwrap();
         let w = dir.path();
-        fs::write(w.join("a.md"), "# A").unwrap();
-        fs::write(w.join("b.md"), "# B").unwrap();
+        write_at(&w.join("a.md"), "# A", 990);
+        write_at(&w.join("b.md"), "# B", 991);
         let mut docs = Docs::new();
         let mut list = list_line(&w.join("a.md"), w, 990.0) + &list_line(&w.join("b.md"), w, 991.0);
         docs.ingest(&list);
@@ -1877,8 +1880,8 @@ mod tests {
     fn deleted_files_and_x_leave_the_list() {
         let dir = tempfile::tempdir().unwrap();
         let w = dir.path();
-        for f in ["a.md", "b.md", "c.md"] {
-            fs::write(w.join(f), "x").unwrap();
+        for (f, t) in [("a.md", 990), ("b.md", 991), ("c.md", 995)] {
+            write_at(&w.join(f), "x", t);
         }
         let mut docs = Docs::new();
         let list: String =
@@ -1886,7 +1889,7 @@ mod tests {
         docs.ingest(&list);
         assert_eq!(docs.open, Some(0)); // c.md
         fs::remove_file(w.join("c.md")).unwrap();
-        docs.forget_deleted();
+        docs.refresh();
         assert_eq!(docs.entries.iter().map(|e| e.label.as_str()).collect::<Vec<_>>(), ["b.md", "a.md"]);
         assert_eq!(docs.open, None);
         docs.sel = 1;
@@ -2087,41 +2090,78 @@ mod tests {
         docs.entries.iter().map(|e| e.label.as_str()).collect()
     }
 
+    /// The issue's example: docs/plans/a.md modified first, then docs/cli/c.md, then docs/plans/b.md.
     #[test]
-    fn the_folders_files_go_below_the_agents_and_an_agents_write_brings_one_to_the_top() {
+    fn the_list_is_by_folder_then_last_modified_and_a_modified_file_moves_up() {
+        let (dir, paths) = folder(&["README.md", "docs/plans/a.md", "docs/cli/c.md", "docs/plans/b.md", "notes.md"]);
+        let mut docs = Docs::with_root(Some(dir.path().to_path_buf()));
+        docs.add_files(paths.clone());
+        docs.following = false;
+        // The top folder's files go last.
+        assert_eq!(labels(&docs), ["docs/cli/c.md", "docs/plans/b.md", "docs/plans/a.md", "notes.md", "README.md"]);
+        let rows = screen(&mut docs, 40, 8);
+        assert_eq!(rows[0], " docs · 5 · f follows");
+        assert!(rows[1].starts_with("▸ docs/cli/c.md") && rows[2].starts_with("▸ docs/plans/b.md"), "{rows:?}");
+        assert_eq!(docs.sel, 0, "the highlight starts at the top");
+
+        // a.md is modified, by anyone: it goes above b.md. The highlight stays on b.md.
+        docs.key(key(KeyCode::Char('j')));
+        fs::write(&paths[1], "# Changed").unwrap();
+        docs.refresh();
+        assert_eq!(labels(&docs), ["docs/cli/c.md", "docs/plans/a.md", "docs/plans/b.md", "notes.md", "README.md"]);
+        assert_eq!(docs.entries[docs.sel].path, paths[3]);
+
+        // The same with b.md open: it stays open, and a click where a header was drawn still means that file.
+        docs.key(key(KeyCode::Enter));
+        screen(&mut docs, 40, 8);
+        write_at(&paths[3], "# Changed too", now_secs() as u64 + 10);
+        docs.refresh();
+        assert_eq!(labels(&docs)[1], "docs/plans/b.md");
+        assert_eq!(docs.open, Some(1));
+        assert_eq!(docs.header_rows, [(1, 1)]);
+    }
+
+    #[test]
+    fn the_agents_files_go_into_their_folders() {
         let (dir, paths) = folder(&["a.md", "docs/b.md", "c.md", "new.md"]);
         let w = dir.path();
         let mut docs = Docs::with_root(Some(w.to_path_buf()));
-        // The agent wrote new.md; then the folder is listed: the rest below, most recently changed first.
+        // The agent wrote new.md; then the folder is listed.
         let mut list = list_line(&paths[3], w, 990.0);
         docs.ingest(&list);
         docs.add_files(paths[..3].to_vec());
-        assert_eq!(labels(&docs), ["new.md", "c.md", "docs/b.md", "a.md"]);
-        assert_eq!(docs.open, Some(0), "following opened the agent's file");
+        assert_eq!(labels(&docs), ["docs/b.md", "new.md", "c.md", "a.md"]);
+        assert_eq!(docs.open, Some(1), "following opened the agent's file, and it's still open");
         let rows = screen(&mut docs, 40, 12);
         assert!(!rows.iter().any(|r| r.contains('●')), "listed files aren't new: {rows:?}");
 
-        // The agent writes a.md, one of the folder's: it moves to the top once and opens.
+        // The agent writes a.md, one of the folder's: it goes first among its folder's and opens.
+        fs::write(&paths[0], "# A again").unwrap();
         list += &list_line(&paths[0], w, 995.0);
         docs.ingest(&list);
-        assert_eq!(labels(&docs), ["a.md", "new.md", "c.md", "docs/b.md"]);
-        assert_eq!(docs.open, Some(0));
-        // A file found by a later listing is new: it goes on top, and the open file stays open.
-        let later = w.join("later.md");
+        assert_eq!(labels(&docs), ["docs/b.md", "a.md", "new.md", "c.md"]);
+        assert_eq!(docs.open, Some(1));
+        // A file found by a later listing goes into its folder too, and the open file stays open.
+        let later = w.join("docs/later.md");
         fs::write(&later, "# Later").unwrap();
         docs.add_files(vec![later, paths[1].clone()]);
-        assert_eq!(labels(&docs), ["later.md", "a.md", "new.md", "c.md", "docs/b.md"]);
-        assert_eq!(docs.open, Some(1));
+        assert_eq!(labels(&docs), ["docs/later.md", "docs/b.md", "a.md", "new.md", "c.md"]);
+        assert_eq!(docs.open, Some(2));
 
-        // x drops c.md, and listing again doesn't bring it back; the agent writing it does.
+        // x drops c.md, and listing again doesn't bring it back; Backspace does, in its place, and so does the
+        // agent writing it.
         docs.key(key(KeyCode::Esc));
-        docs.sel = 3;
+        docs.sel = 4;
         docs.key(key(KeyCode::Char('x')));
         docs.add_files(paths.clone());
         assert!(!labels(&docs).contains(&"c.md"));
+        docs.key(key(KeyCode::Backspace));
+        assert_eq!(labels(&docs)[4], "c.md");
+        docs.sel = 4;
+        docs.key(key(KeyCode::Char('x')));
         list += &list_line(&paths[2], w, 999.0);
         docs.ingest(&list);
-        assert_eq!(labels(&docs)[0], "c.md");
+        assert!(labels(&docs).contains(&"c.md"));
     }
 
     #[test]
@@ -2173,10 +2213,10 @@ mod tests {
         docs.add_files(paths);
         assert_eq!(
             labels(&docs),
-            ["notes.md", "docs/plans/agent-pane.md", "docs/findings/agent-hooks.md", "README.md"]
+            ["docs/findings/agent-hooks.md", "docs/plans/agent-pane.md", "notes.md", "README.md"]
         );
         docs.key(key(KeyCode::Enter));
-        assert_eq!(docs.open, Some(0), "notes.md is open");
+        assert_eq!(docs.open, Some(0), "agent-hooks.md is open");
         docs.key(key(KeyCode::Esc));
 
         // `/` in the list: typing narrows it. Both "agent" files match, the earlier match first.
@@ -2204,7 +2244,7 @@ mod tests {
         assert_eq!(rows[0], " /agent · 2 of 4 · Esc lists");
         assert!(rows[1].starts_with("▾ docs/findings/agent-hooks.md"), "{rows:?}");
         docs.key(key(KeyCode::Tab));
-        assert_eq!(docs.open, Some(2), "Tab stays on the last match");
+        assert_eq!(docs.open, Some(0), "Tab stays on the last match");
         docs.key(key(KeyCode::BackTab));
         assert_eq!(docs.open, Some(1), "Shift+Tab opens the plan");
 
@@ -2229,8 +2269,8 @@ mod tests {
     fn esc_while_typing_brings_back_the_open_file_and_following() {
         let dir = tempfile::tempdir().unwrap();
         let w = dir.path();
-        for f in ["a.md", "b.md", "c.md"] {
-            fs::write(w.join(f), "x").unwrap();
+        for (f, t) in [("a.md", 990), ("b.md", 991), ("c.md", 995)] {
+            write_at(&w.join(f), "x", t);
         }
         let mut docs = Docs::new();
         let mut list = list_line(&w.join("a.md"), w, 990.0) + &list_line(&w.join("b.md"), w, 991.0);
@@ -2430,7 +2470,7 @@ mod tests {
         let notes = w.join("notes.md");
         fs::write(&notes, "# Notes\n").unwrap();
         docs.add_files(vec![notes]);
-        assert_eq!(labels(&docs)[..2], ["notes.md", "docs/plans/x.md"]);
+        assert_eq!(labels(&docs), ["docs/old.md", "docs/plans/x.md", "notes.md", "README.md"]);
         // Tab stops following; f opens the agent's x.md, not your newer notes.md.
         docs.key(key(KeyCode::Esc));
         docs.key(key(KeyCode::Tab));
@@ -2471,7 +2511,7 @@ mod tests {
         let mut docs = Docs::with_root(Some(w.to_path_buf()));
         docs.add_files(paths.clone());
         docs.set_titles(search::Titles::default().of(&paths));
-        assert_eq!(labels(&docs), ["README.md", "docs/cli.md", "docs/plans/preview-select-copy.md"]);
+        assert_eq!(labels(&docs), ["docs/cli.md", "docs/plans/preview-select-copy.md", "README.md"]);
 
         // "selecting" isn't in any path, but starts the plan's title, which shows under its header.
         docs.key(key(KeyCode::Char('/')));
@@ -2483,7 +2523,7 @@ mod tests {
         assert_eq!(rows[2], "    Selecting and copying text in the preview");
         // Esc: following is on, so the newest file opens, README.md. Esc again lists the files.
         docs.key(key(KeyCode::Esc));
-        assert_eq!(docs.open, Some(0));
+        assert_eq!(docs.open, Some(2));
         docs.key(key(KeyCode::Esc));
 
         // "clipboard" is in no path and no title, but in two files' text: each shows with its line.

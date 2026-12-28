@@ -193,7 +193,7 @@ settings, and plain `claude` is unchanged.
   default text is `DEFAULT_PROMPT` in `crates/tos/src/agents.rs`, to copy and change.
 
 Each `.md` file the agent then creates or edits **inside its working folder** shows in the tab's **docs pane**, on
-the tab's right, on top and open. Files in agents' own folders (`~/.claude`, `~/.codex`, `~/.gemini`, `~/.cursor`,
+the tab's right, open. Files in agents' own folders (`~/.claude`, `~/.codex`, `~/.gemini`, `~/.cursor`,
 `~/.grok`) never show, so Claude's memory doesn't.
 
 - **Written with a file tool** (`Write`, `Edit`, a patch): the file the call names.
@@ -211,16 +211,17 @@ the tab's right, on top and open. Files in agents' own folders (`~/.claude`, `~/
 
 [The plan](plans/2026-12-23-docs-pane-shell-writes.md) has the rule's reasons and what else it misses.
 
-**The docs pane also lists the repository's other Markdown files,** below the agent's, most recently changed
-first. It lists the git repository it starts in, from its top folder: the tracked files and the new ones that
-`.gitignore` doesn't ignore. Outside a repository it lists the folder and three levels of subfolders, at most
-1,000 files. `Ctrl+t d` starts it in the focused pane's folder, so it works without an agent too. With nothing
-open, `j`/`k` move through the list and `Enter` opens a file; with one open, `Tab` and `Shift+Tab` step through
-them.
+**The docs pane also lists the repository's other Markdown files,** together with the agent's, sorted by folder
+and then by last modified. It lists the git repository it starts in, from its top folder: the tracked files and
+the new ones that `.gitignore` doesn't ignore. Outside a repository it lists the folder and three levels of
+subfolders, at most 1,000 files. `Ctrl+t d` starts it in the focused pane's folder, so it works without an agent
+too. With nothing open, `j`/`k` move through the list and `Enter` opens a file; with one open, `Tab` and
+`Shift+Tab` step through them.
 
 For example, in `~/termos/crates/tos` press `Ctrl+t d`. The pane lists the 183 `.md` files of `~/termos`, such as
 `docs/plans/2026-11-17-agent-plan-pane.md` and `README.md`, with nothing open. Then `tos claude` in the other pane
-writes `docs/plans/2026-11-23-x.md`: it appears on top and opens, and the rest stay listed below it.
+writes `docs/plans/2026-11-23-x.md`: it opens, alone. `Esc` lists every file, and it's the first one in
+`docs/plans/`.
 
 ```
  $ tos claude
@@ -251,7 +252,16 @@ documentation. The same goes for shell commands: `tos gemini`'s hook also runs a
 [the finding](findings/2026-11-21-agent-launch-flags.md) have the details.
 
 **The docs pane** is an ordinary pane running `tos docs`, one per tab, 40% of the tab's width:
-- **A header line per file,** newest first. A file that's written again keeps its place.
+- **A header line per file, sorted by folder,** then by when the file was last modified, most recent first. The
+  folders are in alphabetical order, and the top folder's own files go last. The agent's files are in their
+  folders like the rest.
+  - For example, `docs/plans/a.md` modified at 10:00, `docs/cli/c.md` at 11:00 and `docs/plans/b.md` at 12:00 are
+    listed as `docs/cli/c.md`, `docs/plans/b.md`, `docs/plans/a.md`. Modify `docs/plans/a.md`, in any program, and
+    it moves above `docs/plans/b.md`.
+  - The time on the right of each header is when the file was last modified.
+  - A change shows at once on Linux, in the first 200 folders with Markdown files. In further folders, and on
+    macOS in folders where the agent has written nothing, it can take 20 seconds.
+  - [The plan](plans/2026-12-29-docs-pane-sorted-by-folder.md).
 - **One file open at a time, filling the pane:** the title line, the file's header, then its text to the bottom
   row, with no other header above or below. It's rendered as the finder renders Markdown, and redrawn when the
   file changes. `Esc` goes back to the list, with that file highlighted; the title line says so (`Esc lists`).
@@ -296,9 +306,9 @@ documentation. The same goes for shell commands: `tos gemini`'s hook also runs a
     - The typed text matches as it is, case ignored, or if it never appears, word by word. A match is found in
       the lines as shown, so a phrase wrapped onto the next line isn't found.
     [The plan](plans/2026-12-12-find-in-preview-and-docs.md).
-  - `t` lists the files by folder: the agent's files on top, then one folded line per folder with its count,
+  - `t` folds the folders: the agent's files on top, then one folded line per folder with its count,
     then the top folder's own files. `Enter` or a click unfolds a folder; `Tab` passes over folders. A filter, or
-    following's single file, shows as a plain list; `t` again goes back to newest first.
+    following's single file, shows as a plain list; `t` again goes back to the list of every file.
   - A letter that isn't a key, as in a reply typed into this pane by mistake, says so in the title line:
     `"i" isn't a key here · ⌫ back · Ctrl+t ← leaves`.
   - `q` closes the pane.
