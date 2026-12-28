@@ -393,7 +393,8 @@ def stills(scenes, work):
 
     work.mkdir(parents=True, exist_ok=True)
     shutil.copy(REPO / "site/logo.svg", work / "logo.svg")
-    shutil.copy(HERE / "reel.html", work / "reel.html")
+    for name in ("reel.html", "reel.css"):
+        shutil.copy(HERE / name, work / name)
     chrome = find_chrome()
     wanted = [("", "")]
     for scene in scenes:
@@ -513,10 +514,41 @@ def draw(background, frame, view, cell):
     return canvas
 
 
+def voice_track(placed, seconds, path):
+    """Writes the voice-over, `seconds` long, to `path` and returns it: `placed` is (the second it starts, its
+    clip) for each sentence."""
+    import numpy as np
+
+    track = np.zeros(round(seconds * SAMPLE_RATE) + SAMPLE_RATE // 10, np.float32)
+    for start, clip in placed:
+        at = round(start * SAMPLE_RATE)
+        track[at:at + len(clip)] += clip
+    with wave.open(str(path), "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(SAMPLE_RATE)
+        f.writeframes((np.clip(track, -1, 1) * 32767).astype(np.int16).tobytes())
+    return path
+
+
+def encode(out, sound, seconds, frames):
+    """Starts the ffmpeg that writes the video `out`, `seconds` long, with the voice-over `sound`. The frames go
+    to its standard input, FPS a second, in the form its arguments `frames` name."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    return subprocess.Popen(
+        ["ffmpeg", "-v", "error", "-y", *frames, "-i", "-", "-i", str(sound),
+         # HD video's colours (BT.709), said in the file too, so players don't guess.
+         "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
+         "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+         "-c:v", "libx264", "-preset", "slow", "-crf", "17", "-profile:v", "high",
+         "-af", "loudnorm=I=-15:TP=-1.5:LRA=11", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+         "-t", f"{seconds:.3f}", "-movflags", "+faststart", str(out)],
+        stdin=subprocess.PIPE)
+
+
 def film(take_dir, take, scenes, clips, pictures, out):
     """Writes the video: each scene's shots through the camera (or its cards), under its caption, with its
     sentence."""
-    import numpy as np
     from PIL import Image
 
     base = pictures["", ""]
@@ -525,30 +557,10 @@ def film(take_dir, take, scenes, clips, pictures, out):
     lengths = [round((LEAD + len(clip) / SAMPLE_RATE + TAIL + scene.hold) * FPS) for scene, clip in zip(scenes, clips)]
 
     # The sound: each sentence starts LEAD seconds into its scene.
-    track = np.zeros(round(sum(lengths) / FPS * SAMPLE_RATE) + SAMPLE_RATE // 10, np.float32)
-    first = 0
-    for clip, length in zip(clips, lengths):
-        at = round((first / FPS + LEAD) * SAMPLE_RATE)
-        track[at:at + len(clip)] += clip
-        first += length
-    sound = take_dir / "voice.wav"
-    with wave.open(str(sound), "wb") as f:
-        f.setnchannels(1)
-        f.setsampwidth(2)
-        f.setframerate(SAMPLE_RATE)
-        f.writeframes((np.clip(track, -1, 1) * 32767).astype(np.int16).tobytes())
-
-    out.parent.mkdir(parents=True, exist_ok=True)
-    encoder = subprocess.Popen(
-        ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS),
-         "-i", "-", "-i", str(sound),
-         # HD video's colours (BT.709), said in the file too, so players don't guess.
-         "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
-         "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-         "-c:v", "libx264", "-preset", "slow", "-crf", "17", "-profile:v", "high",
-         "-af", "loudnorm=I=-15:TP=-1.5:LRA=11", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
-         "-t", f"{sum(lengths) / FPS:.3f}", "-movflags", "+faststart", str(out)],
-        stdin=subprocess.PIPE)
+    starts = [sum(lengths[:i]) / FPS + LEAD for i in range(len(lengths))]
+    sound = voice_track(list(zip(starts, clips)), sum(lengths) / FPS, take_dir / "voice.wav")
+    encoder = encode(out, sound, sum(lengths) / FPS,
+                     ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS)])
     last, first = None, 0
     for scene, length in zip(scenes, lengths):
         print(f"  {first / FPS:5.1f} s, {length / FPS:4.1f} s: {scene.say[:60]}")

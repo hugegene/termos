@@ -320,7 +320,9 @@ shows for 1.1 s, the PDF page for 1.3 s and the picture for 0.9 s.
 ```
 
 The background, the brand row, each caption, the agents' card (in the terminal's place, drawn like its window)
-and the end card are drawn by Chrome from `scripts/demo/reel.html`, in the site's colours. How much each app covers is an **estimate** from general
+and the end card are drawn by Chrome from `scripts/demo/reel.html`, in the site's colours. Since 2026-12-28
+their look is in `scripts/demo/reel.css`, which the page of
+[the diagram video](2026-12-28-diagram-reel.md) uses too; both videos came out the same after the move. How much each app covers is an **estimate** from general
 knowledge, not measured.
 
 ## How it gets made and posted

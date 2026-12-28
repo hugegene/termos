@@ -218,3 +218,17 @@ readers.
      you move around in the finder instead of one.
    - `dist/termos-chief-reel.mp4`, new: `tos chief` hands your pull requests and your tasks to Claude Code
      ([plan](2026-12-27-chief-reel.md)).
+
+   *2026-12-28, at the user's request* ("Can create another promo video for termos? This time use diagrams to
+   explain instead of showing the tos terminal"): a third video, `dist/termos-diagram-reel.mp4`, with no
+   terminal on screen ([plan](2026-12-28-diagram-reel.md)). Its first version, 49.6 s, was an overview of all
+   of termos in five diagrams. The user watched it and asked for `tos chief` only, explained by an analogy
+   that is animated. *2026-12-29:* the second version, 44.5 s, replaces it: a kitchen, where every order goes
+   on one rail and the chef hands each to a cook, becomes the issue folder, `tos chief` and its `tos claude`
+   tabs, at most one for each repo; then GitHub's pull requests. *(Claude)* It is made, and **posted 2026-12-29** at the user's
+   word, as a [Facebook Reel](https://www.facebook.com/reel/1198149126131693) and a
+   [YouTube Short](https://www.youtube.com/shorts/KpNb1UbvL1o) ([how](2026-12-28-diagram-reel.md#posted-2026-12-29)).
+   It is not on the README or the site, which keep the first two videos. Both pages got links to Jieeo's
+   YouTube channel and Facebook Page, where the videos are posted
+   ([plan](2026-12-28-videos-on-readme-and-site.md#changed-2026-12-29-links-to-jieeos-youtube-channel-and-facebook-page));
+   that change is not pushed yet.

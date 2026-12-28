@@ -74,7 +74,8 @@ This applies to answers in chat and to everything in `docs/`.
     Pushing a tag `v<version>` publishes a release on GitHub (`hugegene/termos`, public, MIT).
   - `site/`: the GitHub Pages site (`https://termos.ji-eeo.com/`), one page with the one-line install.
     `.github/workflows/pages.yml` deploys it, copying in `docs/images/social-preview.png`. Its two demos are
-    the two marketing videos, played from YouTube in the page (see `poster.py` below).
+    the first two marketing videos, played from YouTube in the page (see `poster.py` below). It links to Jieeo's
+    YouTube channel and Facebook Page, where the videos are posted, under the first video and in the footer.
   - `scripts/social-preview/`: `render.py` makes `docs/images/social-preview.png`, the site's `og:image` and the
     repo's GitHub preview (uploaded by hand), from a frame of `demo-short.gif`, `site/logo.svg` and `card.html`.
     Re-run it after re-recording the demo or changing the logo.
@@ -96,7 +97,8 @@ This applies to answers in chat and to everything in `docs/`.
     --image ~/ghibli-video/output/t2v/flying_baby.mp4`.
     `reel.py` makes the marketing video for Facebook Reels and YouTube Shorts, `dist/termos-reel.mp4` (not in
     git): the same recording set-up in a larger terminal, filmed pane by pane, with a Kokoro voice-over, and
-    `reel.html` for its captions and its cards (the other agents' commands, and the end card). Run it with the
+    `reel.html` for its captions and its cards (the other agents' commands, and the end card), whose look is
+    in `reel.css`. Run it with the
     same `--video` and `--image`; `--take DIR` keeps the recording (now in `dist/termos-reel-take/`), so the words
     and camera can change without recording again. Plan:
     [docs/plans/2026-12-21-reel-and-short.md](docs/plans/2026-12-21-reel-and-short.md).
@@ -105,12 +107,25 @@ This applies to answers in chat and to everything in `docs/`.
     with `reel.py`'s camera and voice. `--take DIR` keeps the recording (now in `dist/termos-chief-reel-take/`),
     and `--stand-in` replaces Claude Code, as in `chief.py`. Plan:
     [docs/plans/2026-12-27-chief-reel.md](docs/plans/2026-12-27-chief-reel.md).
-    The two videos are the demos at the top and under "tos chief" of the README and of the site, by their
+    `diagram_reel.py` makes the third marketing video, `dist/termos-diagram-reel.mp4` (not in git): `tos chief`
+    explained as a kitchen, in drawings that move, with the same voice, frame and end card, and no terminal on
+    screen. Every order goes on one rail, the chef hands each to a cook, a station cooks one at a time; the
+    same picture then gets termos's names (the issue folder, `tos chief`, a `tos claude` tab, a repo), and a
+    second drawing adds GitHub's pull requests.
+    Nothing is recorded: Chrome draws each frame from `diagram_reel.html`, where each scene's drawing is and
+    where its steps are timed to the voice's sentences; the sentences and captions are in the script's `STORY`.
+    `--look DIR` writes a picture every half second and no video, to check a change; `--pauses` prints where
+    each sentence's pauses are, to time the steps again after changing the words. It was posted on
+    2026-12-29, on Facebook and on YouTube, and is shown nowhere else: the README and the site keep the first
+    two videos. Plan: [docs/plans/2026-12-28-diagram-reel.md](docs/plans/2026-12-28-diagram-reel.md).
+    The first two videos are the demos at the top and under "tos chief" of the README and of the site, by their
     addresses on YouTube: the site plays each in a YouTube player, and the README, which can't hold a player,
     shows a picture of each that is a link. `poster.py` makes those pictures,
     `docs/images/termos-reel-poster.jpg` and `termos-chief-reel-poster.jpg`, from the files in `dist/`. After
     making a video again, run `python3 scripts/demo/poster.py`; after posting it again, change its address in
-    `README.md`, `site/index.html` and `docs/chief.md`, because a new upload has a new one. Plan:
+    `README.md`, `site/index.html` and `docs/chief.md`, because a new upload has a new one. The README's two
+    badges "YouTube: Jieeo" and "Facebook: Jieeo" link to the channel and the Page the videos are posted on.
+    Plan:
     [docs/plans/2026-12-28-videos-on-readme-and-site.md](docs/plans/2026-12-28-videos-on-readme-and-site.md).
 - **Build and test:** `cargo build`, `cargo test --workspace`,
   `cargo clippy --no-deps -p tos -p finder-core --all-targets -- -D warnings`, `cargo deny check licenses`.
