@@ -6,6 +6,8 @@
 [![MIT license](https://img.shields.io/github/license/hugegene/termos)](LICENSE)
 ![Linux and macOS on Apple Silicon](https://img.shields.io/badge/runs%20on-Linux%20%C2%B7%20macOS%20%28Apple%20Silicon%29-4c157d)
 ![Written in Rust](https://img.shields.io/badge/written%20in-Rust-orange)
+[![Videos on YouTube: the Jieeo channel](https://img.shields.io/badge/YouTube-Jieeo-ff0000?logo=youtube&logoColor=white)](https://www.youtube.com/@Jieeo000)
+[![Videos on Facebook: the Jieeo Page](https://img.shields.io/badge/Facebook-Jieeo-0866ff?logo=facebook&logoColor=white)](https://www.facebook.com/jiee000)
 
 **Drop all desktop apps, use `tos`.**
 

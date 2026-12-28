@@ -1,7 +1,9 @@
 # Plan: the two videos take the place of the two demo GIFs, on the README and on the site
 
 **Status:** done: pushed as commit `548b8e8` on 2026-12-28, and looked at as GitHub and GitHub Pages serve it
-(see **Built**, at the end) · **Date:** 2026-12-28 ·
+(see **Built**, at the end) · **Changed:** 2026-12-29,
+[both pages link to Jieeo's YouTube channel and Facebook Page](#changed-2026-12-29-links-to-jieeos-youtube-channel-and-facebook-page):
+made and checked on this machine, **not pushed yet** · **Date:** 2026-12-28 ·
 **Asked by:** the user ("replace the 2 gifs on the github and github page with the video(s)", and on
 2026-12-28 "the links of the youtube videos"), in the issue
 `~/tos-issues/doing/2026-12-27-2211-termos-replace-demo-gifs-with-videos.md` ·
@@ -12,6 +14,10 @@
 [how a video shows on the README and on the site](../findings/2026-12-27-video-on-readme-and-site.md)
 
 ## Decision
+
+*Changed 2026-12-29:* both pages got links to Jieeo's YouTube channel and Facebook Page. The four places
+below show what they showed. See
+[the change](#changed-2026-12-29-links-to-jieeos-youtube-channel-and-facebook-page), at the end.
 
 There are four places: the top of the README, the `tos chief` section of the README, the top of the site and
 the `tos chief` section of the site. Each showed a GIF, and each now shows a video.
@@ -164,3 +170,71 @@ All eight steps are done. Steps 1 to 7 were done before the push, and step 8 aft
 turns a YouTube player into text and removes a `<video>` tag (measured in the same finding). The one way is
 the fourth row of "The README" under "Options considered": the video files uploaded to GitHub as attachments.
 Not done; it is the user's to decide.
+
+## Changed 2026-12-29: links to Jieeo's YouTube channel and Facebook Page
+
+**Asked by** the user, right after the third marketing video
+([`tos chief` explained as a kitchen, in drawings](2026-12-28-diagram-reel.md)) was posted: "could you add the
+Jieeo facebook and youtube page to the README and github page too?" · **Finding:**
+[Jieeo's two addresses, and the links on the README and the site](../findings/2026-12-29-jieeo-links-on-readme-and-site.md)
+
+### Decision
+
+| Place | Had | Has now |
+|---|---|---|
+| `README.md`, the row of badges at the top | four badges | two more: "YouTube: Jieeo", a link to `https://www.youtube.com/@Jieeo000`, and "Facebook: Jieeo", a link to `https://www.facebook.com/jiee000` |
+| `site/index.html`, under the first video | the video's caption | under it, "More videos: Jieeo on YouTube · Jieeo on Facebook", the same two links |
+| `site/index.html`, the footer | four links | the same two links after them |
+
+- **The two addresses** are the ones Facebook and YouTube gave for the Page and the channel that the three
+  videos are posted on (in the finding).
+- **The videos stay as they were:** the four places of the first decision show what they showed.
+  - The user first asked for more: "could you replace this tos-chief video on the README and github page",
+    meaning the video in drawings in place of the recording of `tos chief`.
+  - That was built on this machine, and then taken back at the user's word, before anything was pushed: "wait
+    sorry dont swap the video on README and github page. just add the facebook and youtube page links".
+  - What building it showed is in the finding, for the day it is wanted: the video in drawings plays in the
+    site's player, and which frame makes a good picture for the README.
+
+```
+ a reader's browser                                   GitHub                               YouTube and Facebook
+┌──────────────────────────────┐  1. the README page  ┌───────────────────────────┐        ┌───────────────────────────┐
+│ github.com/hugegene/termos   │ ◀─────────────────── │ README.md                 │        │ Jieeo's channel:          │
+│  badge "YouTube: Jieeo"      │  2. the two badges' pictures, from img.shields.io         │  youtube.com/@Jieeo000    │
+│  badge "Facebook: Jieeo"     │     (through GitHub's own image proxy)                    │                           │
+│                              │  3. a click on a badge: the browser opens the link        │ Jieeo's Page:             │
+│                              │ ────────────────────────────────────────────────────────▶ │  facebook.com/jiee000     │
+├──────────────────────────────┤  4. index.html       ┌───────────────────────────┐        │                           │
+│ termos.ji-eeo.com            │ ◀─────────────────── │ GitHub Pages: site/       │        │                           │
+│  "More videos: Jieeo on      │                      └───────────────────────────┘        │                           │
+│   YouTube · Jieeo on         │  5. a click on either link, under the first video         │                           │
+│   Facebook", and the footer  │     or in the footer: the browser opens it                │                           │
+│                              │ ────────────────────────────────────────────────────────▶ │                           │
+└──────────────────────────────┘                                                           └───────────────────────────┘
+```
+
+### Example: a visitor on the site
+
+1. They open `https://termos.ji-eeo.com/` and play the first video in the page.
+2. Under the video's caption they read "More videos: Jieeo on YouTube · Jieeo on Facebook", and click the
+   first. The browser opens `https://www.youtube.com/@Jieeo000`, the channel, where the three videos are.
+3. A visitor who scrolls to the end instead finds the same two links in the footer, after "tos chief".
+
+### Options considered
+
+| Question | Option | For | Against |
+|---|---|---|---|
+| Where the links go in the README | **Two badges in the row at the top** (chosen) | Seen without scrolling, and where a README's links of this kind are looked for. The same badge service as the four there | A badge says little about what Jieeo is |
+| | A line of words under the first video | Says "more videos" | Easy to miss between the video and the install lines |
+| Where they go on the site | **A line under the first video, and the footer** (chosen) | "More videos" stands where a video has just been watched; the footer is where such links are looked for | Two places for two links |
+| | Buttons beside "View on GitHub" | Most visible | Five buttons in the row, and installing is the page's point |
+
+### Steps
+
+1. `README.md`: the two badges.
+2. `site/index.html`: the line under the first video, and the footer.
+3. `CLAUDE.md`: that both pages link to the channel and the Page.
+4. Look at the site served from this machine, and at the README's badges at GitHub's width.
+5. **After the user says to push:** look at both pages as they are served.
+
+Steps 1 to 4 are done (2026-12-29); the results are in the finding.
