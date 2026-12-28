@@ -230,5 +230,5 @@ readers.
    [YouTube Short](https://www.youtube.com/shorts/KpNb1UbvL1o) ([how](2026-12-28-diagram-reel.md#posted-2026-12-29)).
    It is not on the README or the site, which keep the first two videos. Both pages got links to Jieeo's
    YouTube channel and Facebook Page, where the videos are posted
-   ([plan](2026-12-28-videos-on-readme-and-site.md#changed-2026-12-29-links-to-jieeos-youtube-channel-and-facebook-page));
-   that change is not pushed yet.
+   ([plan](2026-12-28-videos-on-readme-and-site.md#changed-2026-12-29-links-to-jieeos-youtube-channel-and-facebook-page)),
+   pushed the same day.

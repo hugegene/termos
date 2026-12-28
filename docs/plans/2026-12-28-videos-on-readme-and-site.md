@@ -3,7 +3,7 @@
 **Status:** done: pushed as commit `548b8e8` on 2026-12-28, and looked at as GitHub and GitHub Pages serve it
 (see **Built**, at the end) · **Changed:** 2026-12-29,
 [both pages link to Jieeo's YouTube channel and Facebook Page](#changed-2026-12-29-links-to-jieeos-youtube-channel-and-facebook-page):
-made and checked on this machine, **not pushed yet** · **Date:** 2026-12-28 ·
+pushed as commit `e3669b5` on 2026-12-29, and looked at as served · **Date:** 2026-12-28 ·
 **Asked by:** the user ("replace the 2 gifs on the github and github page with the video(s)", and on
 2026-12-28 "the links of the youtube videos"), in the issue
 `~/tos-issues/doing/2026-12-27-2211-termos-replace-demo-gifs-with-videos.md` ·
@@ -175,8 +175,9 @@ Not done; it is the user's to decide.
 
 **Asked by** the user, right after the third marketing video
 ([`tos chief` explained as a kitchen, in drawings](2026-12-28-diagram-reel.md)) was posted: "could you add the
-Jieeo facebook and youtube page to the README and github page too?" · **Finding:**
-[Jieeo's two addresses, and the links on the README and the site](../findings/2026-12-29-jieeo-links-on-readme-and-site.md)
+Jieeo facebook and youtube page to the README and github page too?" · **Findings:**
+[Jieeo's two addresses, and the links on the README and the site](../findings/2026-12-29-jieeo-links-on-readme-and-site.md),
+[the links as served after the push](../findings/2026-12-29-jieeo-links-as-served.md)
 
 ### Decision
 
@@ -237,4 +238,12 @@ Jieeo facebook and youtube page to the README and github page too?" · **Finding
 4. Look at the site served from this machine, and at the README's badges at GitHub's width.
 5. **After the user says to push:** look at both pages as they are served.
 
-Steps 1 to 4 are done (2026-12-29); the results are in the finding.
+All five steps are done (2026-12-29). Steps 1 to 4 were done before the push, and their results are in the
+first finding. The user then said "yes" to committing and pushing, and step 5 followed the push of commit
+`e3669b5` ([finding](../findings/2026-12-29-jieeo-links-as-served.md)):
+
+| Check | Result |
+|---|---|
+| `https://termos.ji-eeo.com/` | The served page is `site/index.html`, byte for byte, deployed within 30 seconds of the push. The two links are under the first video and in the footer |
+| `https://github.com/hugegene/termos` | The six badges are on one line under the title, and the two new ones link to the channel and the Page |
+| The two addresses, in a browser that is signed in nowhere | The channel opens. The Page opens under a box that asks to log in and can be closed; its first post is the Reel of 2026-12-29 |

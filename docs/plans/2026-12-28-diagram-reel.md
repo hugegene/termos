@@ -276,8 +276,9 @@ The user was sent the second version, and then said: "post the video to youtube 
   viewer could take for a real person or event.
 - **Checked:** YouTube names the video by its title and the channel Jieeo, and the video plays in a YouTube
   player in a page ([finding](../findings/2026-12-29-jieeo-links-on-readme-and-site.md)).
-- **Not checked:** how the Reel looks on Facebook, where only the posting script's own answer was read; and the
-  sound, because Claude can't hear the video.
+- **The Reel on Facebook:** it is the first post on the Jieeo Page, as a browser that is not signed in sees the
+  Page ([finding](../findings/2026-12-29-jieeo-links-as-served.md)). The Reel's own page was not opened.
+- **Not checked:** the sound, because Claude can't hear the video.
 - **The README and the site:** the user asked for this video in place of the recording of `tos chief` on both,
   and took that back after it was built on this machine. Both pages keep the first two videos, and got links to
   Jieeo's YouTube channel and Facebook Page
