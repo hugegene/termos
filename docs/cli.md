@@ -448,6 +448,8 @@ as Claude Code does:
     `tos claude` alone, which waits for Enter. A Claude started by tos 0.4.26 or earlier has no hook that
     tells tos its conversation: it
     comes back as a new one. [The plan](plans/2026-12-29-restart-resumes-claude.md).
+  - Where the poller of `tos chief` was running, `tos chief poll` is typed and run, also without `-f`.
+    [The plan](plans/2026-12-30-restored-poller-starts.md).
   - `tos restart NAME` restarts another session, and `tos restart --all` every running one.
   - Every terminal attached to the session comes back to it. A terminal that only watches (`tos watch`) stops.
   - How it comes back: `tos restart` leaves a file, `<session>.restart`, beside the session's socket. An

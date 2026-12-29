@@ -159,7 +159,8 @@ Unlike zellij, plain `tos` returns to "main" instead of starting a new session w
 
 **Sessions come back.** `tos kill`, Ctrl+q, a crash or a reboot keeps the session's layout: tabs, splits, names,
 folders and finder state. Attaching again restores it. A command that was running is typed at the prompt
-without Enter. Where `tos claude` was running, the conversation that tab had opens again by itself.
+without Enter. Where `tos claude` was running, the conversation that tab had opens again by itself, and the
+poller of `tos chief` starts again by itself.
 `tos ls` shows saved sessions, and `tos delete NAME` forgets one.
 
 ## Keys and mouse

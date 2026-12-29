@@ -94,6 +94,17 @@ fn resuming(cmd: &[String], id: Option<&str>) -> Option<Vec<String>> {
     Some(typed)
 }
 
+/// Whether `typed`, a command that `typed_command` has been through, is the poller: `tos chief poll`, with any
+/// options but `--once`, which looks once and ends. A restored session runs it without waiting for Enter.
+/// Plan: docs/plans/2026-12-30-restored-poller-starts.md.
+pub fn is_poller(typed: &[String]) -> bool {
+    let [tos, chief, poll, options @ ..] = typed else { return false };
+    Path::new(tos).file_name().is_some_and(|name| name == "tos")
+        && chief == "chief"
+        && poll == "poll"
+        && !options.iter().any(|o| o == "--once")
+}
+
 fn typed(cmd: &[String], script: &Path, tos: &Path) -> Option<Vec<String>> {
     let [python, file, args @ ..] = cmd else { return None };
     // What runs the script: `python3` as we start it, or the name it gives itself, such as `python3.12` or
@@ -200,6 +211,18 @@ mod tests {
         assert_eq!(typed(&["/bin/tos", "chief", "poll"]), None);
         assert_eq!(typed(&["python3"]), None);
         assert_eq!(typed(&[]), None);
+    }
+
+    #[test]
+    fn the_poller_is_told_from_other_commands() {
+        let poller = |line: &str| is_poller(&line.split(' ').map(str::to_owned).collect::<Vec<_>>());
+        assert!(poller("/home/me/.local/bin/tos chief poll"));
+        assert!(poller("tos chief poll --dry-run --since 2026-12-01"));
+        assert!(!poller("tos chief poll --once"), "it isn't there to stay");
+        assert!(!poller("tos chief run-issue /q/doing/a.md"));
+        assert!(!poller("tos chief run review a/b 4"));
+        assert!(!poller("make chief poll"));
+        assert!(!poller("tos"));
     }
 
     #[test]

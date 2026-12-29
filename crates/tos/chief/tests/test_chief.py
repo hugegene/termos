@@ -8,7 +8,10 @@ throwaway socket folder and a throwaway HOME, and the variables that `tos chief`
 the tests also pass in a tab that chief opened. The session tests start throwaway tos sessions, and are skipped
 when tos isn't installed. Nothing reaches GitHub, and a stub stands in for Claude.
 """
+import argparse
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -401,6 +404,19 @@ class StartedByTos(unittest.TestCase):
         self.assertEqual(settings["hooks"]["Stop"][0]["hooks"][0]["command"], "'/opt/t os/tos' chief hook stop")
         self.assertIn("Bash(tos chief done:*)", settings["permissions"]["allow"])
         self.assertIn("Bash(tos chief threads:*)", settings["permissions"]["allow"])
+
+    def test_a_poller_starts_before_the_network_is_up(self):
+        """A session restored after a reboot starts the poller by itself, maybe before GitHub can be reached."""
+        m = self.m
+
+        def unreachable(*args, **kwargs):
+            raise m.urllib.error.URLError("Network is unreachable")
+        m.CFG["GH_USER"] = ""
+        m.gh_get = m.gh_get_all = unreachable
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            m.cmd_poll(argparse.Namespace(since=None, dry_run=True, once=True))
+        self.assertIn("GitHub can't be reached yet", out.getvalue())
+        self.assertIn("poll error:", out.getvalue())  # it went on to its first poll
 
     def test_a_poller_is_known_by_either_form_of_its_command(self):
         """The poller's pane says `tos chief poll` in the tab start opened, and Python's command line in a

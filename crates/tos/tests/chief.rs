@@ -264,24 +264,21 @@ fn a_restarted_session_brings_the_poller_back_with_its_settings() {
     let started = text(&run(&["chief", "start"]));
     let first = wait_for_poller(1);
 
-    // The first restart. `-f` runs the commands that were running, as `tos restart -f` does.
+    // The first restart, with `-f`, which runs every command that was running. The poller must start only once.
     run(&["kill", &session]);
     run(&["attach", "-b", "-f", &session]);
     let second = wait_for_poller(2);
     let shell_started = wait_for(|| poller_pane().filter(|(_, command)| command.contains("chief.py poll")));
     let again = text(&run(&["chief", "start"]));
 
-    // The second restart, without `-f`: the command is typed at the prompt and waits for Enter.
+    // The second restart, without `-f`: the poller's command runs by itself all the same.
     run(&["kill", &session]);
     run(&["attach", "-b", &session]);
     let typed = wait_for(|| {
         let (pane, _) = poller_pane()?;
         let screen = text(&run(&["-s", &session, "action", "dump-screen", "-p", &pane])).replace('\n', "");
-        screen.contains("poll").then_some((pane, screen)) // the command's last word: all of it is typed
+        screen.contains("chief poll").then_some(screen) // the command's last words: all of it is typed
     });
-    if let Some((pane, _)) = &typed {
-        run(&["-s", &session, "action", "write-chars", "-p", pane, "\r"]);
-    }
     let third = wait_for_poller(3);
     let stopped = text(&run(&["chief", "stop"]));
 
@@ -301,7 +298,7 @@ fn a_restarted_session_brings_the_poller_back_with_its_settings() {
     assert!(shell_started.is_some(), "the restored poller's pane doesn't run Python's command line");
     // Not "a poller is already running, but not in a tab": `start` found the one a shell started.
     assert!(again.contains(&format!("poller is already running in tos session '{session}'")), "{again}");
-    let (_, screen) = typed.expect("the poller's tab didn't come back with its command typed");
+    let screen = typed.expect("the poller's tab didn't come back with its command typed");
     // Without spaces and quotes: a long line wraps on the screen, and a path with a space in it is typed quoted.
     let squeeze = |text: &str| text.chars().filter(|c| !c.is_whitespace() && *c != '\'').collect::<String>();
     assert!(squeeze(&screen).contains(&squeeze(&format!("{TOS} chief poll"))), "{screen}");
@@ -313,6 +310,103 @@ fn a_restarted_session_brings_the_poller_back_with_its_settings() {
         assert!(!data.join(name).exists(), "{name} is beside the script");
     }
     assert!(by_name.contains(&format!("Your settings are in {}", config.display())), "{by_name}");
+}
+
+/// A session with a running poller, ended by `tos kill` (Ctrl+q ends it by the same code), `tos restart` and a
+/// server killed without warning, as a reboot leaves it, and attached to again without `-f`: the
+/// poller runs, without a key pressed, and is found. An ordinary command still waits, an issue being solved stays in
+/// doing/, and a poller that was stopped stays stopped. Plan: docs/plans/2026-12-30-restored-poller-starts.md.
+#[test]
+fn the_poller_starts_by_itself_when_its_session_comes_back() {
+    if !has_python() {
+        eprintln!("skipped: no python3");
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let sockets = std::env::temp_dir().join(format!("tchb-{}", std::process::id()));
+    let session = format!("chiefb-{}", std::process::id());
+    let (bin, queue, work) = (home.path().join("bin"), home.path().join("queue"), home.path().join("widgets"));
+    for dir in [&bin, &queue.join("doing"), &work, &home.path().join("config/termos")] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    executable(&bin.join("gh"), "#!/bin/sh\necho fake-token\n");
+    // Says nothing about its conversation, so the issue's tab comes back with its command waiting for Enter.
+    executable(&bin.join("claude"), "#!/bin/sh\nexec sleep 300\n");
+    executable(&bin.join("build"), "#!/bin/sh\necho built >> \"$HOME/built\"\nexec sleep 300\n");
+    fs::write(
+        home.path().join("config/termos/chief.env"),
+        format!(
+            "SESSION={session}\nGH_USER=tester\nPOLL_SECS=3600\nISSUES_DIR={}\nISSUE_POLL_SECS=1\n",
+            queue.display()
+        ),
+    )
+    .unwrap();
+    let issue = queue.join("doing/2026-01-01-0900-widgets-export.md");
+    fs::write(&issue, format!("---\nrepo: {}\n---\n# Export does nothing\n", work.display())).unwrap();
+    let run = |args: &[&str]| tos(home.path(), &sockets, args);
+    let log = || fs::read_to_string(home.path().join("state/termos/chief/chief.log")).unwrap_or_default();
+    let wait_for_poller = |n: usize| wait_for(|| (log().matches("issue queue: ").count() == n).then_some(())).is_some();
+    let built = || fs::read_to_string(home.path().join("built")).unwrap_or_default().lines().count();
+    let panes = || text(&run(&["-s", &session, "action", "list-panes", "-j", "-c", "-s", "-t"]));
+    // The session's server, by the last line about it in the session's log.
+    let server = || {
+        let log = fs::read_to_string(home.path().join(format!("state/termos/{session}.log"))).unwrap_or_default();
+        let pid = log.rsplit_once("started (pid ").and_then(|(_, rest)| rest.split_once(')')).map(|(pid, _)| pid);
+        pid.expect("the server's pid in its log").to_owned()
+    };
+
+    run(&["attach", "-b", &session]);
+    let file = issue.to_str().unwrap();
+    run(&["-s", &session, "action", "new-tab", "-n", "iss-widgets-export", "--", TOS, "chief", "run-issue", file]);
+    run(&["-s", &session, "action", "new-tab", "-n", "build", "--", bin.join("build").to_str().unwrap()]);
+    run(&["chief", "start"]);
+    let mut started = vec![wait_for_poller(1)];
+    let mut found = Vec::new();
+    for (n, how) in [(2, "kill"), (3, "restart"), (4, "reboot")] {
+        // The session is saved every 2 seconds, which is all a reboot leaves.
+        run(&["-s", &session, "action", "save-session"]);
+        match how {
+            "kill" => drop(run(&["kill", &session])),
+            "restart" => drop(run(&["restart", "-y", &session])),
+            _ => {
+                Command::new("kill").args(["-9", &server()]).status().unwrap();
+                sleep(Duration::from_millis(500)); // its programs end as their terminals go
+            }
+        }
+        if how != "restart" {
+            run(&["attach", "-b", &session]);
+        }
+        // Typed at once, before the shell in the poller's tab is ready: it finds the poller that is about to start.
+        found.push((how, text(&run(&["chief", "start"]))));
+        started.push(wait_for_poller(n));
+        sleep(Duration::from_millis(2500)); // two looks at the issue queue
+    }
+    let (listed, log_then, builds, in_doing) = (text(&run(&["chief", "ls"])), log(), built(), issue.is_file());
+
+    let stopped = text(&run(&["chief", "stop"]));
+    run(&["kill", &session]);
+    run(&["attach", "-b", &session]);
+    sleep(Duration::from_secs(3));
+    let after_stop = panes();
+    let pollers_after_stop = log().matches("issue queue: ").count();
+    run(&["kill", &session]);
+    run(&["delete-session", "-f", &session]);
+    let _ = fs::remove_dir_all(&sockets);
+
+    assert_eq!(started, [true; 4], "found: {found:?}. Log:\n{log_then}");
+    for (how, said) in &found {
+        assert!(said.contains(&format!("poller is already running in tos session '{session}'")), "{how}: {said}");
+    }
+    assert_eq!(log_then.matches("issue queue: ").count(), 4, "{log_then}");
+    // In the list of open tabs once, and in the queue's once, as being solved.
+    assert_eq!(listed.matches("iss-widgets-export").count(), 2, "{listed}");
+    assert!(listed.contains("  doing  iss-widgets-export"), "{listed}");
+    assert!(in_doing, "the issue left doing/. Log:\n{log_then}");
+    assert!(!log_then.contains("back in todo") && !log_then.contains("issue done"), "{log_then}");
+    assert_eq!(builds, 1, "an ordinary command ran again without Enter");
+    assert!(stopped.contains("poller stopped"), "{stopped}");
+    assert!(after_stop.contains("iss-widgets-export") && !after_stop.contains("tos-chief"), "{after_stop}");
+    assert_eq!(pollers_after_stop, 4, "a stopped poller started again");
 }
 
 /// A session restarted with an issue's tab in it, twice: the tab goes back to the conversation it had, without the

@@ -1360,7 +1360,11 @@ def cmd_poll(a):
     if a.since:
         state["last_check"] = iso(parse_ts(a.since))
     state.setdefault("last_check", iso(now()))
-    log(f"poller started as @{me()}; activity after {state['last_check']} counts; every {CFG['POLL_SECS']}s"
+    try:
+        who = f"@{me()}"
+    except (urllib.error.URLError, TimeoutError):  # after a reboot this can start before the network is up
+        who = "whoever gh is logged in as (GitHub can't be reached yet)"
+    log(f"poller started as {who}; activity after {state['last_check']} counts; every {CFG['POLL_SECS']}s"
         + (" [dry-run]" if a.dry_run else ""))
     memo = {}  # what this poller remembers of the issue queue: see issues_step
 
@@ -1444,8 +1448,8 @@ def poller_tabs():
     the panes when they can't be listed.
 
     The name alone doesn't say the poller runs there. A session ended by a reboot or Ctrl+q and attached to again
-    keeps its tab names, not what ran in them: tos puts a shell in the poller's tab, with the poller's command typed
-    but not run."""
+    keeps its tab names, not what ran in them: tos puts a shell in the poller's tab and starts the poller from it
+    (from tos 0.4.29; an older one only typed the command). The poller may have ended since, leaving the shell."""
     tabs = [t for t in list_tabs() if t["name"] in (POLLER_TAB, *OLD_POLLER_TABS)]
     panes = None
     if tabs:
@@ -1520,6 +1524,11 @@ def cmd_start(a):
     except RuntimeError as e:
         die(str(e))
     tabs = poller_tabs()
+    # A session that has just come back starts its poller by itself, once the shell in the poller's tab is ready.
+    deadline = time.monotonic() + 3
+    while tabs and not any(polling(panes) for _, panes in tabs) and time.monotonic() < deadline:
+        time.sleep(0.2)
+        tabs = poller_tabs()
     if any(polling(panes) for _, panes in tabs):
         name_poller_tab(next(t for t, panes in tabs if polling(panes)))
         print(f"poller is already running in tos session '{SESSION}'")

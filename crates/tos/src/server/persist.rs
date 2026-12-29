@@ -3,7 +3,8 @@
 //! What comes back: tabs, the split layout, names, each terminal's folder, and the finders' state. Programs
 //! can't come back; a command that was running is typed at the new shell's prompt, without Enter. For a Claude
 //! that `tos claude` or an issue's tab started, that command resumes its conversation,
-//! and runs by itself (docs/plans/2026-12-29-restart-resumes-claude.md).
+//! and runs by itself (docs/plans/2026-12-29-restart-resumes-claude.md). So does the poller of `tos chief`
+//! (docs/plans/2026-12-30-restored-poller-starts.md).
 //!
 //! A finder is two panes, its file list and its preview. Each saves the list's pane id as `link`, so they
 //! find each other again. A finder saved before previews were panes of their own gets a new preview pane.
@@ -281,7 +282,7 @@ impl Server {
 
     /// Rebuilds a saved session. Called before any client attaches.
     /// With `run_commands`, the commands that were running are run, not just typed. One that only resumes a
-    /// conversation always is.
+    /// conversation always is, and so is the poller of `tos chief`.
     pub(super) fn restore(&mut self, saved: Saved, run_commands: bool) {
         self.frames = saved.frames;
         let mut links = Links::default();
@@ -409,7 +410,7 @@ impl Server {
                 if let Some(cmd) = p.command.as_ref().filter(|c| !c.is_empty() && !is_restart(c)) {
                     let typed = typed_command(cmd, p.conversation.as_ref());
                     let mut text = shell_join(&typed);
-                    if only_resumes(&typed, p.conversation.as_ref()) {
+                    if only_resumes(&typed, p.conversation.as_ref()) || chief::is_poller(&typed) {
                         text.push('\r');
                     }
                     self.pending_input.insert(id, PendingInput { text, since: Instant::now(), output_seen: false });
