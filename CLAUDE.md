@@ -121,8 +121,9 @@ This applies to answers in chat and to everything in `docs/`.
     where its steps are timed to the voice's sentences; the sentences and captions are in the script's `STORY`.
     `--look DIR` writes a picture every half second and no video, to check a change; `--pauses` prints where
     each sentence's pauses are, to time the steps again after changing the words. It was posted on
-    2026-12-29, on Facebook and on YouTube, and is shown nowhere else: the README and the site keep the first
-    two videos. Plan: [docs/plans/2026-12-28-diagram-reel.md](docs/plans/2026-12-28-diagram-reel.md).
+    2026-12-29, on Facebook and on YouTube, and the site links to it on YouTube, in a line under the
+    player in its "tos chief" section. The players on the site and the pictures in the README stay the first two
+    videos. Plan: [docs/plans/2026-12-28-diagram-reel.md](docs/plans/2026-12-28-diagram-reel.md).
     The first two videos are the demos at the top and under "tos chief" of the README and of the site, by their
     addresses on YouTube: the site plays each in a YouTube player, and the README, which can't hold a player,
     shows a picture of each that is a link. `poster.py` makes those pictures,

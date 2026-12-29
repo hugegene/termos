@@ -1,7 +1,8 @@
 # Plan: a third marketing video, which explains `tos chief` with an animated analogy
 
 **Status:** **second version made and posted 2026-12-29** (`dist/termos-diagram-reel.mp4`, 44.5 s;
-[the links](#posted-2026-12-29)); not on the README or the site · **Changed:** 2026-12-28,
+[the links](#posted-2026-12-29)); not on the README; the site
+has [a link to it](#changed-2026-12-29-a-link-on-the-site) · **Changed:** 2026-12-28,
 [the user watched the first version and asked for another](#changed-2026-12-28-only-tos-chief-as-a-kitchen);
 2026-12-29, [what building the second version changed](#changed-2026-12-29-what-building-the-second-version-changed)
 · **Date:** 2026-12-28 · **Asked by:** the user ("Can create another promo video for termos? This time use
@@ -244,7 +245,8 @@ Options considered for the first version, which still hold:
    date.~~ **Done.**
 7. ~~*(user)* Watch it with sound: Claude can look at the frames but can't hear the voice. Posting it, and
    showing it on the README or the site, wait for the user to ask.~~ **Posted 2026-12-29,** at the user's
-   word: see [below](#posted-2026-12-29). Not shown on the README or the site.
+   word: see [below](#posted-2026-12-29). Not on the README; the site links to it since
+   [later that day](#changed-2026-12-29-a-link-on-the-site).
 
 **To change the video:** the words and captions are in `STORY` in `scripts/demo/diagram_reel.py`, and the
 drawings, with the time of each step, in `scripts/demo/diagram_reel.html`. `python3
@@ -282,4 +284,39 @@ The user was sent the second version, and then said: "post the video to youtube 
 - **The README and the site:** the user asked for this video in place of the recording of `tos chief` on both,
   and took that back after it was built on this machine. Both pages keep the first two videos, and got links to
   Jieeo's YouTube channel and Facebook Page
-  ([the change](2026-12-28-videos-on-readme-and-site.md#changed-2026-12-29-links-to-jieeos-youtube-channel-and-facebook-page)).
+  ([the change](2026-12-28-videos-on-readme-and-site.md#changed-2026-12-29-links-to-jieeos-youtube-channel-and-facebook-page)). Later that
+  day the site also got [a link to this video](#changed-2026-12-29-a-link-on-the-site).
+
+## Changed 2026-12-29: a link on the site
+
+**Asked by** the user: "can we add the tos chief video with diagrams as a link to termos github page too", in
+the issue `~/tos-issues/doing/2026-12-29-0849-termos-site-link-to-chief-diagram-video.md`.
+
+**Decision:** the `tos chief` section of `site/index.html` gets one line with a link to the video on YouTube,
+right under the line about the recording. The recording and its player stay, and there is no second player,
+because the user asked for a link. The README is unchanged: the user named only the site.
+
+```
+┌─ site/index.html, section "tos chief" ───────────────┐
+│ [player: the terminal recording]                     │
+│ In 47 seconds: … Watch it on YouTube                 │
+│ The same idea in drawings:                           │
+│   tos chief explained as a kitchen ──────────────────┼─┐
+│ The tos chief guide · …                              │ │ 1. a click
+└──────────────────────────────────────────────────────┘ ▼
+                              youtube.com/shorts/KpNb1UbvL1o
+```
+
+**Example:** a visitor who has watched the recording reads "The same idea in drawings", clicks "tos chief
+explained as a kitchen", and YouTube opens the 44.5-second video.
+
+**Steps:**
+
+1. `site/index.html`: the line with the link.
+2. `CLAUDE.md`: where the third video is linked.
+3. Look at the section on a wide window and at 390 pixels wide.
+4. **After the user says to push:** look at the page as it is served.
+
+Steps 1 to 3 are done (2026-12-29). In Chrome, from the files on this machine, the new line is on one line in a
+window 1280 pixels wide and on two at 390, and the player with the recording is still there. YouTube names the
+linked video "Run Claude Code like a kitchen: tos chief". Step 4 waits for the push.
