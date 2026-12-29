@@ -41,8 +41,8 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 
 use crate::protocol::{
-    self, ClientKind, ClientMsg, Command, Direction, FocusTarget, ImageProtocol, InputEvent, PROTOCOL_VERSION, PaneId,
-    ServerMsg, SplitDir,
+    self, ClientKind, ClientMsg, Command, Conversation, Direction, FocusTarget, ImageProtocol, InputEvent,
+    PROTOCOL_VERSION, PaneId, ServerMsg, SplitDir,
 };
 use crate::{logger, paths};
 use copy::CopyState;
@@ -245,6 +245,8 @@ pub struct Server {
     scrollback: HashMap<PaneId, (PaneId, PathBuf)>,
     /// Restored commands waiting to be typed at their shell's prompt.
     pending_input: HashMap<PaneId, persist::PendingInput>,
+    /// The conversation of the agent in a pane, and the process group it had the pane's terminal with.
+    conversations: HashMap<PaneId, (u32, Conversation)>,
     /// The last saved session, to skip writing when nothing changed.
     last_saved: Option<String>,
     /// Delete the saved session when the server ends (its last pane exited, or `tos delete`).
@@ -356,6 +358,7 @@ impl Server {
             search: None,
             scrollback: HashMap::new(),
             pending_input: HashMap::new(),
+            conversations: HashMap::new(),
             last_saved: None,
             forget: false,
             images: encoder,
@@ -1032,6 +1035,7 @@ impl Server {
 
     fn drop_pane(&mut self, id: PaneId) {
         self.pending_input.remove(&id);
+        self.conversations.remove(&id);
         match self.panes.remove(&id) {
             Some(Pane::Term(p)) => p.shutdown(),
             Some(Pane::Finder(_) | Pane::Preview { .. }) | None => {}

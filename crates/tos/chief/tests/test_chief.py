@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1010,9 +1011,30 @@ class Issues(unittest.TestCase):
         hook = issue["hooks"]["PostToolUse"][0]
         self.assertEqual(hook["matcher"], "Write|Edit|MultiEdit|Bash")
         self.assertTrue(hook["hooks"][0]["command"].endswith("hook --agent claude"), hook)
+        self.assertEqual(issue["hooks"]["SessionStart"], [{"hooks": hook["hooks"]}])
         self.assertNotIn("PostToolUse", pr["hooks"])
         self.assertEqual(issue["hooks"]["Stop"], pr["hooks"]["Stop"])
         self.assertNotEqual(m.settings_file(issue=True), m.settings_file())
+
+    def test_an_issue_resumed_after_a_restart_isnt_told_again(self):
+        """`run-issue FILE --resume ID`, as a restored session types it: Claude goes back to the conversation,
+        without the first message, and the tab closes when it exits, as the first time."""
+        m = self.m
+        path = os.path.join(self.tmp, "2026-01-01-0900-a.md")
+        with open(path, "w") as f:
+            f.write(f"---\nrepo: {self.tmp}\n---\n# A\n")
+        ran, closed = [], []
+        m.subprocess = types.SimpleNamespace(
+            run=lambda args, **kw: ran.append(args) or types.SimpleNamespace(returncode=0))
+        m.own_tab_id = lambda: 7
+        m.tos_action = lambda *a, **kw: closed.append(a)
+        for resume in (None, "7c1e"):
+            m.cmd_run_issue(types.SimpleNamespace(file=path, resume=resume))
+        first, again = [a for a in ran if "claude" in a]
+        self.assertEqual(first[-3:-1], ["-n", "iss-a"])
+        self.assertTrue(first[-1].startswith("Solve the issue in "), first)
+        self.assertEqual(again, [*first[:-1], "--resume", "7c1e"])
+        self.assertEqual(closed, [("close-tab-by-id", "7")] * 2)
 
 
 class Session(unittest.TestCase):

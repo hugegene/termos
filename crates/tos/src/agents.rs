@@ -6,6 +6,8 @@
 //! `tos hook` reads the tool call the agent hands it, and sends each Markdown file written inside the agent's
 //! working folder to the docs pane of the agent's tab (`tos action add-doc`): the files the call names by path,
 //! and the files a shell command names that changed while it ran.
+//! Claude's hook also runs when a conversation starts, and tells the session which one it is, so that a restored
+//! session can resume it (docs/plans/2026-12-29-restart-resumes-claude.md).
 //! Plans: docs/plans/2026-11-17-agent-plan-pane.md and docs/plans/2026-12-23-docs-pane-shell-writes.md; flags:
 //! docs/findings/2026-11-21-agent-launch-flags.md.
 
@@ -22,7 +24,7 @@ use serde_json::{Value, json};
 
 use crate::client;
 use crate::paths;
-use crate::protocol::{CliAction, Command};
+use crate::protocol::{CliAction, Command, Conversation};
 
 /// The agents `tos` can start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
@@ -155,6 +157,11 @@ fn claude_style(event: &str, matcher: &str, hook: &str) -> Value {
     json!({ "hooks": { event: [ { "matcher": matcher, "hooks": [ { "type": "command", "command": hook, "timeout": 10 } ] } ] } })
 }
 
+/// The settings file `tos claude` gives Claude Code. Its path in a command line says that `tos claude` made it.
+fn claude_settings(dir: &Path) -> PathBuf {
+    dir.join("claude/settings.json")
+}
+
 /// How to start `agent` with `args`, its hook running `hook`, its files kept in `dir`.
 pub fn plan(agent: Agent, args: Vec<String>, prompt: Option<&str>, hook: &str, dir: &Path) -> Launch {
     let mut files = Vec::new();
@@ -163,9 +170,13 @@ pub fn plan(agent: Agent, args: Vec<String>, prompt: Option<&str>, hook: &str, d
     let path = |p: &Path| p.to_string_lossy().into_owned();
     match agent {
         Agent::Claude => {
-            let settings = dir.join("claude/settings.json");
+            let settings = claude_settings(dir);
             // `Bash` too: an agent also writes files with `cat > x.md <<'E'`, `sed -i` and the like.
-            files.push((settings.clone(), pretty(&claude_style("PostToolUse", "Write|Edit|MultiEdit|Bash", hook))));
+            let mut hooks = claude_style("PostToolUse", "Write|Edit|MultiEdit|Bash", hook);
+            // Every conversation that comes on the screen: a new one, and after /clear, /resume and /branch.
+            hooks["hooks"]["SessionStart"] =
+                json!([ { "hooks": [ { "type": "command", "command": hook, "timeout": 10 } ] } ]);
+            files.push((settings.clone(), pretty(&hooks)));
             first.extend(["--settings".into(), path(&settings)]);
             if let Some(p) = prompt {
                 first.extend(["--append-system-prompt".into(), p.to_owned()]);
@@ -247,6 +258,142 @@ pub fn launch(agent: Agent, args: Vec<String>) -> anyhow::Result<()> {
         bail!("{} isn't on your PATH", launch.program);
     }
     Err(err).with_context(|| format!("starting {}", launch.program))
+}
+
+// ----- restoring -----
+
+/// Claude Code's options (2.1.358, `claude --help`) that take the next word as their value.
+const TAKES_WORD: [&str; 24] = [
+    "--agent",
+    "--agents",
+    "--append-system-prompt",
+    "--append-system-prompt-file",
+    "--autocompact",
+    "--debug-file",
+    "--effort",
+    "--environment",
+    "--fallback-model",
+    "--input-format",
+    "--json-schema",
+    "--max-budget-usd",
+    "--model",
+    "-n",
+    "--name",
+    "--output-format",
+    "--permission-mode",
+    "--permission-prompts",
+    "--plugin-dir",
+    "--plugin-url",
+    "--setting-sources",
+    "--settings",
+    "--system-prompt",
+    "--system-prompt-snapshot",
+];
+/// Those that take it only if it isn't an option.
+const MAY_TAKE_WORD: [&str; 4] = ["-d", "--debug", "--prompt-suggestions", "--remote-control"];
+/// Those that take every word up to the next option.
+const TAKES_WORDS: [&str; 9] = [
+    "--add-dir",
+    "--allowedTools",
+    "--allowed-tools",
+    "--betas",
+    "--disallowedTools",
+    "--disallowed-tools",
+    "--file",
+    "--mcp-config",
+    "--tools",
+];
+/// Those that choose a conversation or make a worktree for a new one, with or without a value. Resuming by id
+/// replaces them, and goes back to the conversation's worktree by itself.
+const CHOOSES: [&str; 12] = [
+    "-c",
+    "--continue",
+    "-r",
+    "--resume",
+    "--session-id",
+    "--fork-session",
+    "--from-pr",
+    "--teleport",
+    "-w",
+    "--worktree",
+    "--tmux",
+    "--cloud",
+];
+
+/// The id to resume `conversation` by, or `None` if nothing was said in it: Claude Code then has no transcript
+/// of it, and `--resume` would fail. The transcript is also looked for beside its folder, under the other
+/// folders Claude Code keeps conversations of, in case it moved.
+pub fn resumable(conversation: &Conversation) -> Option<&str> {
+    let Conversation { id, transcript } = conversation;
+    if id.is_empty() || id.starts_with('-') {
+        return None;
+    }
+    let elsewhere = || {
+        let projects = transcript.parent()?.parent()?;
+        let name = transcript.file_name()?;
+        fs::read_dir(projects).ok()?.flatten().find(|project| project.path().join(name).is_file())
+    };
+    (transcript.is_file() || elsewhere().is_some()).then_some(id)
+}
+
+/// What a restored session types in place of a saved command line that `tos claude` made: `tos claude ARGS`,
+/// which gives Claude its hooks and instructions again. If `conversation` was open, it resumes that one.
+pub fn typed_command(cmd: &[String], conversation: Option<&Conversation>) -> Option<Vec<String>> {
+    let settings = claude_settings(&paths::state_dir().join("agents"));
+    let args = launched_args(cmd, &settings, prompt().is_some())?;
+    let mut typed = vec![tos_path().to_string_lossy().into_owned(), "claude".to_owned()];
+    // `-p` answers one prompt and exits, so there's no conversation to go back to.
+    let once = args.iter().any(|a| a == "-p" || a == "--print");
+    match conversation.filter(|_| !once) {
+        Some(conversation) => {
+            typed.extend(resumable(conversation).into_iter().flat_map(|id| ["--resume".to_owned(), id.to_owned()]));
+            typed.extend(lasting_args(args));
+        }
+        None => typed.extend(args.iter().cloned()),
+    }
+    Some(typed)
+}
+
+/// The arguments the user gave `tos claude`, from the command line it became: those after tos's own.
+/// `prompted`: tos adds instructions, so the first `--append-system-prompt` is its own.
+fn launched_args<'a>(cmd: &'a [String], settings: &Path, prompted: bool) -> Option<&'a [String]> {
+    // `claude --settings FILE …`, or `node …/claude --settings FILE …` where Claude Code is a script.
+    let at = cmd.iter().take(3).position(|a| a == "--settings").filter(|at| *at > 0)?;
+    if Path::new(cmd.get(at + 1)?) != settings {
+        return None;
+    }
+    match &cmd[at + 2..] {
+        [flag, _, rest @ ..] if prompted && flag == "--append-system-prompt" => Some(rest),
+        rest => Some(rest),
+    }
+}
+
+/// `args` without what was only for the start of the conversation: the prompt, which was sent, and the options
+/// in `CHOOSES`. A word after an option we don't know counts as a prompt: if it was the option's value, Claude
+/// says so, which is better than a prompt sent twice.
+fn lasting_args(args: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut args = args.iter().peekable();
+    while let Some(arg) = args.next() {
+        if arg == "--" {
+            break; // the prompt follows
+        }
+        let name = arg.split_once('=').map_or(arg.as_str(), |(name, _)| name);
+        if !arg.starts_with('-') || CHOOSES.contains(&name) {
+            continue; // the prompt, or the value of an option that was left out
+        }
+        out.push(arg.clone());
+        if TAKES_WORD.contains(&arg.as_str()) {
+            out.extend(args.next().cloned());
+        } else if MAY_TAKE_WORD.contains(&arg.as_str()) {
+            out.extend(args.next_if(|a| !a.starts_with('-')).cloned());
+        } else if TAKES_WORDS.contains(&arg.as_str()) {
+            while let Some(word) = args.next_if(|a| !a.starts_with('-')) {
+                out.push(word.clone());
+            }
+        }
+    }
+    out
 }
 
 // ----- tos hook -----
@@ -439,6 +586,17 @@ fn hook_inner(agent: Agent, input: &str) -> anyhow::Result<Vec<PathBuf>> {
         return Ok(Vec::new());
     };
     let payload: Value = serde_json::from_str(input).context("reading the hook's JSON")?;
+    if agent == Agent::Claude && payload["hook_event_name"] == "SessionStart" {
+        // Claude Code gives its hooks its process id, by which the server knows the pane's Claude from one that
+        // it runs as a command (docs/findings/2026-12-29-claude-session-start-hook.md).
+        let pid = env::var("CLAUDE_PID").ok().and_then(|p| p.parse().ok()).context("no CLAUDE_PID")?;
+        let text = |key: &str| payload[key].as_str().with_context(|| format!("no {key}"));
+        let conversation =
+            Conversation { id: text("session_id")?.to_owned(), transcript: text("transcript_path")?.into() };
+        let action = CliAction::AgentConversation { pane, pid, conversation };
+        client::command(&session, Command::Action(action))?;
+        return Ok(Vec::new());
+    }
     let cwd = match payload["cwd"].as_str() {
         Some(dir) => PathBuf::from(dir),
         None => env::current_dir()?,
@@ -680,6 +838,7 @@ mod tests {
         let settings: Value = serde_json::from_str(&c.files[0].1).unwrap();
         assert_eq!(settings["hooks"]["PostToolUse"][0]["matcher"], "Write|Edit|MultiEdit|Bash");
         assert_eq!(settings["hooks"]["PostToolUse"][0]["hooks"][0]["command"], hook);
+        assert_eq!(settings["hooks"]["SessionStart"][0]["hooks"][0]["command"], hook);
 
         let x = plan(Agent::Codex, args.clone(), Some("say \"hi\"\nok"), hook, dir);
         assert_eq!(x.args[0], "-c");
@@ -714,6 +873,65 @@ mod tests {
         assert_eq!(a.args, ["--settings", "/s/agents/agy/settings.json", "--resume"]);
         let settings: Value = serde_json::from_str(&a.files[0].1).unwrap();
         assert_eq!(settings["hooks"]["tos-docs"]["PostToolUse"][0]["hooks"][0]["command"], hook);
+    }
+
+    #[test]
+    fn a_claude_that_tos_started_is_typed_back_as_tos_claude() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let settings = Path::new("/s/agents/claude/settings.json");
+        let launched = |a: &[&str], prompted| launched_args(&args(a), settings, prompted).map(<[String]>::to_vec);
+        let ours = "/s/agents/claude/settings.json";
+        assert_eq!(
+            launched(&["claude", "--settings", ours, "--append-system-prompt", "Hi", "--model", "opus"], true),
+            Some(args(&["--model", "opus"]))
+        );
+        assert_eq!(launched(&["node", "/bin/claude", "--settings", ours], true), Some(Vec::new()));
+        // With an empty agent-prompt.md tos adds none, so this one is the user's.
+        assert_eq!(
+            launched(&["claude", "--settings", ours, "--append-system-prompt", "Hi"], false),
+            Some(args(&["--append-system-prompt", "Hi"]))
+        );
+        // Started without tos.
+        assert_eq!(launched(&["claude"], true), None);
+        assert_eq!(launched(&["claude", "--settings", "/mine.json"], true), None);
+        assert_eq!(launched(&["claude", "--settings"], true), None);
+        assert_eq!(launched(&[], true), None);
+    }
+
+    #[test]
+    fn a_resumed_claude_keeps_its_options_and_not_its_prompt() {
+        let lasting = |a: &[&str]| lasting_args(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(lasting(&["--model", "opus", "plan the export"]), ["--model", "opus"]);
+        assert_eq!(lasting(&["plan the export", "--verbose"]), ["--verbose"]);
+        assert_eq!(
+            lasting(&["--add-dir", "/a", "/b", "--effort=low", "go"]),
+            ["--add-dir", "/a", "/b", "--effort=low"]
+        );
+        // A value may look like an option, or like nothing at all.
+        assert_eq!(lasting(&["--append-system-prompt", "- be brief", "go"]), ["--append-system-prompt", "- be brief"]);
+        assert_eq!(lasting(&["--debug", "--model", "opus"]), ["--debug", "--model", "opus"]);
+        // What chose the conversation it started with, or made its worktree.
+        assert!(lasting(&["--resume", "7c1e"]).is_empty());
+        assert!(lasting(&["--resume=7c1e", "-c", "--session-id", "91ab", "--fork-session", "-w", "foo"]).is_empty());
+        assert_eq!(lasting(&["--verbose", "--", "--model", "is a word of the prompt"]), ["--verbose"]);
+        // An option newer than the list: its word may be a prompt.
+        assert_eq!(lasting(&["--new-flag", "word", "--model", "opus"]), ["--new-flag", "--model", "opus"]);
+    }
+
+    #[test]
+    fn a_conversation_can_be_resumed_when_its_transcript_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        let (project, worktree) = (dir.path().join("-w"), dir.path().join("-w--claude-worktrees-foo"));
+        fs::create_dir_all(&project).unwrap();
+        fs::create_dir_all(&worktree).unwrap();
+        let talk = |id: &str| Conversation { id: id.into(), transcript: project.join(format!("{id}.jsonl")) };
+        assert_eq!(resumable(&talk("7c1e")), None, "nothing was said");
+        fs::write(project.join("7c1e.jsonl"), "{}\n").unwrap();
+        assert_eq!(resumable(&talk("7c1e")), Some("7c1e"));
+        fs::write(worktree.join("91ab.jsonl"), "{}\n").unwrap();
+        assert_eq!(resumable(&talk("91ab")), Some("91ab"), "moved to another project's folder");
+        fs::write(project.join("--bg.jsonl"), "{}\n").unwrap();
+        assert_eq!(resumable(&talk("--bg")), None, "an option isn't an id");
     }
 
     #[test]

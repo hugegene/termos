@@ -395,6 +395,10 @@ impl Server {
                 self.toggle_docs(ti)?;
                 done(self)
             }
+            CliAction::AgentConversation { pane, pid, conversation } => {
+                self.set_conversation(pane, pid, conversation)?;
+                String::new()
+            }
             CliAction::Detach => {
                 let ids: Vec<ClientId> =
                     self.clients.iter().filter(|(i, c)| c.attached && **i != from).map(|(i, _)| *i).collect();

@@ -32,7 +32,7 @@ tos restart -y --all       # every running session, without asking
 tos restart -f work        # "work", running its commands again
 ```
 
-A session keeps running the tos that started it. `tos restart` ends it, as `tos kill` does, and starts it again from the tos you typed. Each terminal attached to the session comes back to it by itself, as that tos too: no detach, and nothing to type in the outer shell. The programs in its panes end; their tabs, panes, folders and commands are restored, as `tos attach` restores them.
+A session keeps running the tos that started it. `tos restart` ends it, as `tos kill` does, and starts it again from the tos you typed. Each terminal attached to the session comes back to it by itself, as that tos too: no detach, and nothing to type in the outer shell. The programs in its panes end; their tabs, panes, folders and commands are restored, as `tos attach` restores them. Where `tos claude` was running, the command resumes its conversation: press Enter, or restart with -f.
 
 A terminal attached with a tos older than 0.4.23 doesn't come back by itself: it shows "[session NAME ended]", and `tos attach NAME` there attaches to the restarted session.
 

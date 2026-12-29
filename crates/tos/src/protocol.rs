@@ -309,6 +309,20 @@ pub enum CliAction {
     ToggleDocs {
         tab: Option<u32>,
     },
+    /// The agent in `pane`, process `pid`, is now in this conversation: what a restored session resumes.
+    /// Plan: docs/plans/2026-12-29-restart-resumes-claude.md.
+    AgentConversation {
+        pane: PaneId,
+        pid: u32,
+        conversation: Conversation,
+    },
+}
+
+/// A conversation of Claude Code's: its id, and the file it is kept in, which exists once something was said.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct Conversation {
+    pub id: String,
+    pub transcript: PathBuf,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]

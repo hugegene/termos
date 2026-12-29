@@ -314,3 +314,82 @@ fn a_restarted_session_brings_the_poller_back_with_its_settings() {
     }
     assert!(by_name.contains(&format!("Your settings are in {}", config.display())), "{by_name}");
 }
+
+/// A session restarted with an issue's tab in it, twice: the tab goes back to the conversation it had, without the
+/// first message, and still closes when Claude exits. Plan: docs/plans/2026-12-29-restart-resumes-claude.md.
+#[test]
+fn a_restarted_session_brings_an_issues_conversation_back() {
+    if !has_python() {
+        eprintln!("skipped: no python3");
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let sockets = std::env::temp_dir().join(format!("tchi-{}", std::process::id()));
+    let session = format!("chiefi-{}", std::process::id());
+    let (bin, queue, work) = (home.path().join("bin"), home.path().join("queue"), home.path().join("widgets"));
+    for dir in [&bin, &queue.join("doing"), &work, &home.path().join("config/termos"), &home.path().join("talks/p")] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    executable(&bin.join("gh"), "#!/bin/sh\necho fake-token\n");
+    // Claude's stand-in tells the hook its conversation, as Claude Code does, adds its arguments to a file, and
+    // exits at the first line typed to it.
+    executable(
+        &bin.join("claude"),
+        &format!(
+            "#!/bin/sh\nprintf '{{\"hook_event_name\":\"SessionStart\",\"session_id\":\"7c1e\",\
+             \"transcript_path\":\"%s/talks/p/7c1e.jsonl\"}}' \"$HOME\" | CLAUDE_PID=$$ '{TOS}' hook --agent claude\n\
+             echo talk > \"$HOME/talks/p/7c1e.jsonl\"\necho \"$*\" | tr '\\n' ' ' >> \"$HOME/claude-args\"\n\
+             echo >> \"$HOME/claude-args\"\nread -r line\n"
+        ),
+    );
+    fs::write(
+        home.path().join("config/termos/chief.env"),
+        format!("SESSION={session}\nGH_USER=tester\nISSUES_DIR={}\n", queue.display()),
+    )
+    .unwrap();
+    let issue = queue.join("doing/2026-01-01-0900-widgets-export.md");
+    fs::write(&issue, format!("---\nrepo: {}\n---\n# Export does nothing\n", work.display())).unwrap();
+    let run = |args: &[&str]| tos(home.path(), &sockets, args);
+    let started = |n: usize| {
+        wait_for(|| {
+            let args = fs::read_to_string(home.path().join("claude-args")).unwrap_or_default();
+            (args.matches('\n').count() == n).then(|| args.lines().last().unwrap_or_default().to_owned())
+        })
+    };
+    // The issue's tab, as the poller opens it.
+    let tab = || {
+        let out = run(&["-s", &session, "action", "list-panes", "-j", "-c", "-s", "-t"]);
+        let panes: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+        Some(panes.as_array()?.iter().find(|p| p["tab_name"] == "iss-widgets-export")?["id"].to_string())
+    };
+
+    run(&["attach", "-b", &session]);
+    let file = issue.to_str().unwrap();
+    run(&["-s", &session, "action", "new-tab", "-n", "iss-widgets-export", "--", TOS, "chief", "run-issue", file]);
+    let first = started(1);
+    let mut again = Vec::new();
+    for n in [2, 3] {
+        run(&["kill", &session]);
+        run(&["attach", "-b", "-f", &session]);
+        again.push(started(n));
+    }
+    let open = tab();
+    if let Some(pane) = &open {
+        run(&["-s", &session, "action", "write-chars", "-p", pane, "bye\r"]);
+    }
+    let closed = wait_for(|| tab().is_none().then_some(()));
+    run(&["kill", &session]);
+    run(&["delete-session", "-f", &session]);
+    let _ = fs::remove_dir_all(&sockets);
+
+    let first = first.expect("the issue's tab didn't start Claude");
+    assert!(first.contains("Solve the issue in ") && !first.contains("--resume"), "{first}");
+    for args in again {
+        let args = args.expect("the issue's tab didn't start Claude again");
+        assert!(args.trim_end().ends_with("-n iss-widgets-export --resume 7c1e"), "{args}");
+        assert!(!args.contains("Solve the issue in "), "{args}");
+        assert!(args.contains("--append-system-prompt") && args.contains("claude-settings-issue.json"), "{args}");
+    }
+    assert!(open.is_some(), "the tab lost its name");
+    assert!(closed.is_some(), "the tab stayed open after Claude exited");
+}

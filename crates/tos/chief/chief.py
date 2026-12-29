@@ -27,7 +27,7 @@ Commands:
   threads N [--repo OWNER/REPO]              print a PR's reviews and comment threads
   cleanup [--dry-run]                        remove worktrees (and local branches) whose PR has merged
   run KIND REPO N [EXTRA...]                 internal: runs inside a tab
-  run-issue FILE                             internal: runs inside an issue's tab
+  run-issue FILE [--resume ID]               internal: runs inside an issue's tab
   hook EVENT                                 internal: Claude Code hook
 """
 import argparse
@@ -1118,6 +1118,8 @@ def settings_file(issue=False):
         docs = shlex.join([tos_program() or "tos", "hook", "--agent", "claude"])
         s["hooks"]["PostToolUse"] = [{"matcher": "Write|Edit|MultiEdit|Bash",
                                       "hooks": [{"type": "command", "command": docs, "timeout": 10}]}]
+        # The same command tells tos which conversation is open, so that a restarted session resumes it.
+        s["hooks"]["SessionStart"] = [{"hooks": [{"type": "command", "command": docs, "timeout": 10}]}]
     os.makedirs(CACHE, exist_ok=True)
     path = os.path.join(CACHE, "claude-settings-issue.json" if issue else "claude-settings.json")
     with open(path, "w") as f:
@@ -1783,11 +1785,14 @@ def pause(msg):
         pass
 
 
-def start_claude(name, cwd, msg, issue=False):
+def start_claude(name, cwd, msg, issue=False, resume=None):
     """Inside a tab: runs Claude in `cwd` with its first message, then closes the tab.
 
     An issue's tab starts it as `tos claude`, for the docs pane and tos's added instructions, and lets it read and
-    write the issue queue's folder, where its issue file is."""
+    write the issue queue's folder, where its issue file is.
+
+    `resume` is the id of a conversation to go back to, after the session was restarted. The message was sent in
+    it already, so it isn't sent again."""
     try:
         if not os.get_terminal_size().columns:
             raise OSError
@@ -1802,7 +1807,8 @@ def start_claude(name, cwd, msg, issue=False):
         args += ["--model", CFG["CLAUDE_MODEL"]]
     if CFG["CLAUDE_EFFORT"] in ("low", "medium", "high", "xhigh", "max"):
         args += ["--effort", CFG["CLAUDE_EFFORT"]]  # this session only; your default elsewhere is unchanged
-    args += ["-n", name, msg]  # -n last: options that take lists would swallow the message
+    # -n last: options that take lists would swallow the message
+    args += ["-n", name, *(["--resume", resume] if resume else [msg])]
     env = clean_env()
     env["TOS_CHIEF_TAB"] = name
     try:
@@ -1825,7 +1831,7 @@ def cmd_run_issue(a):
         msg = first_message("issue", dict(file=path, title=title, chief=CHIEF))
     except (ChiefError, OSError) as e:
         return pause(f"tos chief: {os.path.basename(path)}: {e}")
-    start_claude(issue_tab_name(path), folder, msg, issue=True)
+    start_claude(issue_tab_name(path), folder, msg, issue=True, resume=a.resume)
 
 
 def cmd_run(a):
@@ -1970,6 +1976,7 @@ def main():
     s = sub.add_parser("run"); s.set_defaults(fn=cmd_run)
     s.add_argument("kind"); s.add_argument("repo"); s.add_argument("number"); s.add_argument("extra", nargs="*")
     s = sub.add_parser("run-issue"); s.set_defaults(fn=cmd_run_issue); s.add_argument("file")
+    s.add_argument("--resume")  # typed by a restored session: crates/tos/src/chief.rs
     s = sub.add_parser("hook"); s.set_defaults(fn=cmd_hook); s.add_argument("event", choices=["stop", "notification", "prompt"])
     s = sub.add_parser("done"); s.set_defaults(fn=cmd_done)
     s = sub.add_parser("close-later"); s.set_defaults(fn=cmd_close_later)

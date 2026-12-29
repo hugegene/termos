@@ -164,7 +164,7 @@ impl TermPane {
     }
 
     /// The process group in the foreground of the pane's terminal.
-    fn foreground_pgid(&self) -> Option<u32> {
+    pub fn foreground_pgid(&self) -> Option<u32> {
         let pgid = self.master.as_ref().and_then(|f| rustix::termios::tcgetpgrp(f).ok())?;
         u32::try_from(pgid.as_raw_nonzero().get()).ok()
     }

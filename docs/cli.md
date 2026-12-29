@@ -177,9 +177,11 @@ or `~` for home).
 
 ## Agents and the docs pane
 
-`tos claude` starts Claude Code with two additions, for that session only. Nothing is written to Claude's own
+`tos claude` starts Claude Code with these additions, for that session only. Nothing is written to Claude's own
 settings, and plain `claude` is unchanged.
 - **A hook** that runs `tos hook --agent claude` after each `Write`, `Edit`, `MultiEdit` or `Bash`.
+- **The same hook when a conversation starts,** also after `/clear`, `/resume` and `/branch`. It tells the session
+  which conversation the pane has, so that a [restarted session](#upgrading-tos-update) resumes it.
 - **A few lines at the end of its system prompt,** in three parts:
   - you're inside `tos`, and the `.md` files you write in this folder show beside you;
   - how to explain, in replies and in the files it writes: draw relationships as plain-text diagrams with one
@@ -440,6 +442,10 @@ as Claude Code does:
   - It asks first, because every program in the session ends (`-y` skips the question). The tabs, panes,
     folders and commands are restored as `tos attach` restores them: commands are typed at the prompt and wait
     for Enter, or run again with `-f` (`--force-run-commands`).
+  - Where `tos claude` was running, the command typed is `tos claude --resume ID`, with the options you gave it, so
+    each tab gets its own conversation back, also after a `/clear` or `/resume` in it. If nothing was said yet, it is
+    `tos claude` alone. A Claude started by tos 0.4.26 or earlier has no hook that tells tos its conversation: it
+    comes back as a new one. [The plan](plans/2026-12-29-restart-resumes-claude.md).
   - `tos restart NAME` restarts another session, and `tos restart --all` every running one.
   - Every terminal attached to the session comes back to it. A terminal that only watches (`tos watch`) stops.
   - How it comes back: `tos restart` leaves a file, `<session>.restart`, beside the session's socket. An

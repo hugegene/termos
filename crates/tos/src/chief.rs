@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail};
 
+use crate::protocol::Conversation;
 use crate::{agents, paths};
 
 const SCRIPT: &str = include_str!("../chief/chief.py");
@@ -72,8 +73,25 @@ fn data_folder() -> PathBuf {
 /// A pane is saved with the command line of the program in its foreground. A `tos chief poll` that a shell
 /// started has become Python by then, so that is what is saved: the script's file and its arguments, without
 /// the three variables `tos chief` gave it. Typed back as it stands, the poller would start with no settings.
-pub fn typed_command(cmd: &[String]) -> Option<Vec<String>> {
-    typed(cmd, &data_folder().join("chief.py"), &agents::tos_path())
+///
+/// An issue's tab whose Claude was in `conversation` goes back to it: `tos chief run-issue FILE --resume ID`.
+pub fn typed_command(cmd: &[String], conversation: Option<&Conversation>) -> Option<Vec<String>> {
+    let typed = typed(cmd, &data_folder().join("chief.py"), &agents::tos_path());
+    let Some(conversation) = conversation else { return typed };
+    resuming(typed.as_deref().unwrap_or(cmd), agents::resumable(conversation)).or(typed)
+}
+
+/// `tos chief run-issue FILE`, resuming conversation `id` instead of any it resumed before. Without an `id`
+/// (nothing was said yet) it starts the issue. `None` if `cmd` is another command.
+fn resuming(cmd: &[String], id: Option<&str>) -> Option<Vec<String>> {
+    let [_, chief, run_issue, file, ..] = cmd else { return None };
+    if chief != "chief" || run_issue != "run-issue" {
+        return None;
+    }
+    let mut typed = cmd[..3].to_vec();
+    typed.push(file.clone());
+    typed.extend(id.into_iter().flat_map(|id| ["--resume".to_owned(), id.to_owned()]));
+    Some(typed)
 }
 
 fn typed(cmd: &[String], script: &Path, tos: &Path) -> Option<Vec<String>> {
@@ -184,6 +202,22 @@ mod tests {
         assert_eq!(typed(&[]), None);
     }
 
+    #[test]
+    fn an_issues_tab_is_typed_back_with_its_conversation() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let first = args(&["/bin/tos", "chief", "run-issue", "/q/doing/a.md"]);
+        let resumed = args(&["/bin/tos", "chief", "run-issue", "/q/doing/a.md", "--resume", "7c1e"]);
+        assert_eq!(resuming(&first, Some("7c1e")), Some(resumed.clone()));
+        // Restarted again after a /clear: only the new conversation. With nothing said, the issue starts again.
+        let cleared = args(&["/bin/tos", "chief", "run-issue", "/q/doing/a.md", "--resume", "91ab"]);
+        assert_eq!(resuming(&resumed, Some("91ab")), Some(cleared));
+        assert_eq!(resuming(&resumed, None), Some(first));
+        // The poller and a pull request's tab have no conversation to go back to.
+        assert_eq!(resuming(&args(&["/bin/tos", "chief", "poll"]), Some("7c1e")), None);
+        assert_eq!(resuming(&args(&["/bin/tos", "chief", "run", "review", "a/b", "4"]), Some("7c1e")), None);
+        assert!(SCRIPT.contains("s.add_argument(\"--resume\""), "the script takes the option");
+    }
+
     /// An issue's tab runs `tos claude` with the script's own settings file, which replaces the launcher's, so
     /// the script writes the docs pane's hook itself. Both must name the same tools.
     #[test]
@@ -198,5 +232,8 @@ mod tests {
         );
         assert!(SCRIPT.contains("\"hook\", \"--agent\", \"claude\""));
         assert_eq!(hook["hooks"][0]["timeout"], 10);
+        // And the hook that says which conversation is open.
+        assert!(settings["hooks"]["SessionStart"].is_array());
+        assert!(SCRIPT.contains("s[\"hooks\"][\"SessionStart\"]"));
     }
 }

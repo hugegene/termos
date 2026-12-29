@@ -2815,6 +2815,7 @@ fn agent_launchers_add_their_hook() {
     let hooks: serde_json::Value = serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
     let command = hooks["hooks"]["PostToolUse"][0]["hooks"][0]["command"].as_str().unwrap();
     assert!(command.ends_with(" hook --agent claude"), "{command}");
+    assert_eq!(hooks["hooks"]["SessionStart"][0]["hooks"][0]["command"].as_str(), Some(command));
 
     // Your own starting instructions, or none.
     fs::create_dir_all(config.join("termos")).unwrap();
@@ -2829,6 +2830,100 @@ fn agent_launchers_add_their_hook() {
     let out = launch(&["grok"]);
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("grok isn't on your PATH"));
+}
+
+/// Two tabs run `tos claude` in the same folder, and one did a /clear. After a restart each has the command that
+/// resumes its own conversation at its prompt. Plan: docs/plans/2026-12-29-restart-resumes-claude.md.
+#[test]
+fn a_restored_tab_resumes_its_own_claude_conversation() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut env = Env::new("e2e-resume");
+    let bin = env.root.join("bin");
+    let talks = env.root.join("talks/-work");
+    fs::create_dir_all(&bin).unwrap();
+    fs::create_dir_all(&talks).unwrap();
+    // Claude Code's stand-in: each line typed to it is a conversation it goes to, saying so to the hook, as Claude
+    // Code does. `run ID` is a Claude that this one runs as a command: another process, in a group of its own.
+    let fake = r#"#!/bin/dash
+tell() {
+  printf '{"hook_event_name":"SessionStart","session_id":"%s","transcript_path":"%s/%s.jsonl","cwd":"/"}' \
+    "$2" "$TALKS" "$2" | CLAUDE_PID=$1 "$TOS" hook --agent claude
+}
+echo "claude got: $*" | tr '\n' ' '
+while read -r id nested; do
+  case $id in
+    run) setsid sleep 5 & sleep 0.3; tell $! "$nested"; echo "ran $nested" ;;
+    *) tell $$ "$id"; echo "now in $id" ;;
+  esac
+done
+"#;
+    fs::write(bin.join("claude"), fake).unwrap();
+    fs::set_permissions(bin.join("claude"), fs::Permissions::from_mode(0o755)).unwrap();
+    // macOS has no setsid; perl, which it has, does the same.
+    let has_setsid = ["/usr/bin/setsid", "/bin/setsid"].iter().any(|p| Path::new(p).exists());
+    if !has_setsid {
+        fs::write(bin.join("setsid"), "#!/bin/sh\nexec perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' \"$@\"\n")
+            .unwrap();
+        fs::set_permissions(bin.join("setsid"), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    env.set("PATH", &format!("{}:/usr/bin:/bin", bin.display()));
+    env.set("TALKS", talks.to_str().unwrap());
+    env.set("TOS", TOS);
+    for id in ["first", "cleared", "second", "nested"] {
+        fs::write(talks.join(format!("{id}.jsonl")), "{}\n").unwrap();
+    }
+
+    let s = env.attach(150, 40);
+    s.wait_for("$");
+    let one = env.focused();
+    env.tos(&["action", "new-tab"]);
+    let two = wait("a second tab", || Some(env.focused()).filter(|p| *p != one));
+    env.tos(&["action", "new-tab"]);
+    let three = wait("a third tab", || Some(env.focused()).filter(|p| *p != one && *p != two));
+    let screen = |pane: u64| env.tos(&["dump-screen", "-p", &pane.to_string()]);
+    let say = |pane: u64, line: &str, answer: &str| {
+        env.tos(&["action", "write-chars", "-p", &pane.to_string(), &format!("{line}\r")]);
+        wait(answer, || screen(pane).contains(answer).then_some(()));
+    };
+    for pane in [one, two, three] {
+        wait("a prompt", || screen(pane).contains('$').then_some(()));
+    }
+    say(one, &format!("{TOS} claude --model opus 'plan the export'"), "plan the export");
+    say(one, "first", "now in first");
+    say(one, "cleared", "now in cleared");
+    say(one, "run nested", "ran nested");
+    say(two, &format!("{TOS} claude"), "claude got");
+    say(two, "second", "now in second");
+    // Nothing was said in this one, so Claude Code has no transcript of it.
+    say(three, &format!("{TOS} claude --verbose"), "claude got");
+    say(three, "empty", "now in empty");
+
+    env.tos(&["kill"]);
+    s.wait_exit();
+    let s = env.attach(150, 40);
+    s.wait_for("$");
+    let panes: Vec<u64> = env.panes().iter().map(|p| p["id"].as_u64().unwrap()).collect();
+    assert_eq!(panes.len(), 3);
+    // Long lines wrap on the screen.
+    let typed = |pane: u64, what: &str| {
+        wait(what, || screen(pane).replace('\n', "").trim_end().ends_with(what).then_some(()));
+        screen(pane).replace('\n', "")
+    };
+    let line = typed(panes[0], " claude --resume cleared --model opus");
+    assert!(!line.contains("--settings"), "{line}");
+    typed(panes[1], " claude --resume second");
+    typed(panes[2], " claude --verbose");
+    // Enter is enough, and it is `tos claude` again: with tos's settings and instructions.
+    say(panes[1], "", "claude got: --settings");
+    // Once in the line typed, once among what Claude was given.
+    wait("resumed", || (screen(panes[1]).replace('\n', "").matches("--resume second").count() == 2).then_some(()));
+    // Restarted before the new Claude has said where it is: what it was told to resume still stands.
+    env.tos(&["kill"]);
+    s.wait_exit();
+    let s = env.attach(150, 40);
+    s.wait_for("$");
+    let panes: Vec<u64> = env.panes().iter().map(|p| p["id"].as_u64().unwrap()).collect();
+    typed(panes[1], " claude --resume second");
 }
 
 /// Plans: docs/plans/2026-11-17-agent-plan-pane.md, docs/plans/2026-11-21-preview-select-copy.md.

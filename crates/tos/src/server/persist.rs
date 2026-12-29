@@ -1,7 +1,9 @@
 //! Saving a session to disk and bringing it back after a reboot, crash, `tos kill` or Ctrl+Q (step 4).
 //!
 //! What comes back: tabs, the split layout, names, each terminal's folder, and the finders' state. Programs
-//! can't come back; a command that was running is typed at the new shell's prompt, without Enter.
+//! can't come back; a command that was running is typed at the new shell's prompt, without Enter. For a Claude
+//! that `tos claude` or an issue's tab started, that command resumes its conversation
+//! (docs/plans/2026-12-29-restart-resumes-claude.md).
 //!
 //! A finder is two panes, its file list and its preview. Each saves the list's pane id as `link`, so they
 //! find each other again. A finder saved before previews were panes of their own gets a new preview pane.
@@ -13,15 +15,16 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use anyhow::{Context, bail};
 use serde::{Deserialize, Serialize};
 
 use super::docs_pane;
 use super::finder::{self, Finder, FinderState};
 use super::layout::Node;
-use super::pane::SpawnOptions;
+use super::pane::{SpawnOptions, TermPane};
 use super::{Pane, Server, Tab};
-use crate::protocol::{PaneId, SplitDir};
-use crate::{chief, paths};
+use crate::protocol::{Conversation, PaneId, SplitDir};
+use crate::{agents, chief, paths};
 
 /// What restoring needs to link a finder's two panes again: saved link → the file list's new pane, and the
 /// preview panes that still point nowhere, with their saved link.
@@ -80,6 +83,9 @@ pub struct SavedPane {
     /// For a finder's two panes: the file list's pane id when it was saved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<u32>,
+    /// The conversation of the agent that was running in the terminal, if it told us.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation: Option<Conversation>,
 }
 
 pub fn load(session: &str) -> Option<Saved> {
@@ -127,6 +133,14 @@ fn is_restart(cmd: &[String]) -> bool {
     std::path::Path::new(exe).file_name().is_some_and(|n| n == "tos") && args.first().is_some_and(|a| a == "restart")
 }
 
+/// What to type for a saved command: `tos claude` and `tos chief` for what they turned into, resuming the
+/// conversation that was open.
+fn typed_command(cmd: &[String], conversation: Option<&Conversation>) -> Vec<String> {
+    chief::typed_command(cmd, conversation)
+        .or_else(|| agents::typed_command(cmd, conversation))
+        .unwrap_or_else(|| cmd.to_vec())
+}
+
 /// Joins a command line for typing at a shell prompt, quoting what the shell would split or expand.
 pub fn shell_join(args: &[String]) -> String {
     let safe = |a: &str| !a.is_empty() && a.chars().all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c));
@@ -150,6 +164,21 @@ pub struct PendingInput {
     pub text: String,
     pub since: Instant,
     pub output_seen: bool,
+}
+
+impl SavedPane {
+    /// A terminal of which only the name is known.
+    fn terminal(name: Option<String>) -> SavedPane {
+        SavedPane {
+            kind: PaneKind::Terminal,
+            name,
+            cwd: None,
+            command: None,
+            finder: None,
+            link: None,
+            conversation: None,
+        }
+    }
 }
 
 impl Server {
@@ -193,20 +222,39 @@ impl Server {
                 command: None,
                 finder: Some(f.state()),
                 link: Some(id),
+                conversation: None,
             },
             Some(Pane::Preview { finder }) => {
-                SavedPane { kind: PaneKind::Preview, name, cwd: None, command: None, finder: None, link: Some(*finder) }
+                SavedPane { kind: PaneKind::Preview, link: Some(*finder), ..SavedPane::terminal(name) }
             }
             Some(Pane::Term(p)) => SavedPane {
-                kind: PaneKind::Terminal,
-                name,
                 cwd: p.cwd(),
                 command: p.running_command(),
-                finder: None,
-                link: None,
+                conversation: self.conversation(id, p),
+                ..SavedPane::terminal(name)
             },
-            None => SavedPane { kind: PaneKind::Terminal, name, cwd: None, command: None, finder: None, link: None },
+            None => SavedPane::terminal(name),
         }
+    }
+
+    /// The conversation of the agent in terminal `id`, while the agent still has the terminal.
+    fn conversation(&self, id: PaneId, term: &TermPane) -> Option<Conversation> {
+        let (group, conversation) = self.conversations.get(&id)?;
+        (term.foreground_pgid() == Some(*group)).then(|| conversation.clone())
+    }
+
+    /// Notes the conversation that the agent in terminal `id`, process `pid`, says it is in. Only the program
+    /// that has the terminal counts, or one it started in its own process group, as `tos chief` does: an agent
+    /// that the pane's agent runs as a command has a group of its own.
+    pub(super) fn set_conversation(&mut self, id: PaneId, pid: u32, conversation: Conversation) -> anyhow::Result<()> {
+        let group = self.term(id).and_then(TermPane::foreground_pgid).context("no program has that terminal")?;
+        let raw = i32::try_from(pid).ok().and_then(rustix::process::Pid::from_raw).context("not a process id")?;
+        let its_group = rustix::process::getpgid(Some(raw))?.as_raw_nonzero().get();
+        if u32::try_from(its_group) != Ok(group) {
+            bail!("process {pid} isn't the program in pane {id}");
+        }
+        self.conversations.insert(id, (group, conversation));
+        Ok(())
     }
 
     /// Saves the session if it changed since the last save.
@@ -351,8 +399,7 @@ impl Server {
                     }
                 };
                 if let Some(cmd) = p.command.as_ref().filter(|c| !c.is_empty() && !is_restart(c)) {
-                    // The script of `tos chief` comes back as `tos chief`, which tells it where its settings are.
-                    let text = shell_join(&chief::typed_command(cmd).unwrap_or_else(|| cmd.clone()));
+                    let text = shell_join(&typed_command(cmd, p.conversation.as_ref()));
                     self.pending_input.insert(id, PendingInput { text, since: Instant::now(), output_seen: false });
                 }
                 id
@@ -450,6 +497,7 @@ mod tests {
                         command: Some(vec!["make".into()]),
                         finder: None,
                         link: None,
+                        conversation: Some(Conversation { id: "7c1e".into(), transcript: "/t/7c1e.jsonl".into() }),
                     })),
                     b: Box::new(SavedNode::Pane(SavedPane {
                         kind: PaneKind::Finder,
@@ -458,6 +506,7 @@ mod tests {
                         command: None,
                         finder: Some(FinderState { dir: "/".into(), ..FinderState::default() }),
                         link: Some(3),
+                        conversation: None,
                     })),
                 },
             }],
