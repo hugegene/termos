@@ -2,7 +2,7 @@
 
 **Status:** **second version made and posted 2026-12-29** (`dist/termos-diagram-reel.mp4`, 44.5 s;
 [the links](#posted-2026-12-29)); not on the README; the site
-has [a link to it](#changed-2026-12-29-a-link-on-the-site) · **Changed:** 2026-12-28,
+plays it [beside the recording of `tos chief`](#changed-2026-12-29-a-player-on-the-site-beside-the-recording) · **Changed:** 2026-12-28,
 [the user watched the first version and asked for another](#changed-2026-12-28-only-tos-chief-as-a-kitchen);
 2026-12-29, [what building the second version changed](#changed-2026-12-29-what-building-the-second-version-changed)
 · **Date:** 2026-12-28 · **Asked by:** the user ("Can create another promo video for termos? This time use
@@ -245,8 +245,8 @@ Options considered for the first version, which still hold:
    date.~~ **Done.**
 7. ~~*(user)* Watch it with sound: Claude can look at the frames but can't hear the voice. Posting it, and
    showing it on the README or the site, wait for the user to ask.~~ **Posted 2026-12-29,** at the user's
-   word: see [below](#posted-2026-12-29). Not on the README; the site links to it since
-   [later that day](#changed-2026-12-29-a-link-on-the-site).
+   word: see [below](#posted-2026-12-29). Not on the README; the site plays it since
+   [later that day](#changed-2026-12-29-a-player-on-the-site-beside-the-recording).
 
 **To change the video:** the words and captions are in `STORY` in `scripts/demo/diagram_reel.py`, and the
 drawings, with the time of each step, in `scripts/demo/diagram_reel.html`. `python3
@@ -285,7 +285,8 @@ The user was sent the second version, and then said: "post the video to youtube 
   and took that back after it was built on this machine. Both pages keep the first two videos, and got links to
   Jieeo's YouTube channel and Facebook Page
   ([the change](2026-12-28-videos-on-readme-and-site.md#changed-2026-12-29-links-to-jieeos-youtube-channel-and-facebook-page)). Later that
-  day the site also got [a link to this video](#changed-2026-12-29-a-link-on-the-site).
+  day the site also got [a link to this video](#changed-2026-12-29-a-link-on-the-site), and then
+  [a player](#changed-2026-12-29-a-player-on-the-site-beside-the-recording).
 
 ## Changed 2026-12-29: a link on the site
 
@@ -319,4 +320,34 @@ explained as a kitchen", and YouTube opens the 44.5-second video.
 
 Steps 1 to 3 are done (2026-12-29). In Chrome, from the files on this machine, the new line is on one line in a
 window 1280 pixels wide and on two at 390, and the player with the recording is still there. YouTube names the
-linked video "Run Claude Code like a kitchen: tos chief". Step 4 waits for the push.
+linked video "Run Claude Code like a kitchen: tos chief". Step 4 followed the
+push of commit `1de62d2`: `https://termos.ji-eeo.com/` served `site/index.html`, byte for byte.
+
+## Changed 2026-12-29: a player on the site, beside the recording
+
+**Asked by** the user, after the link above was live: "instead of The same idea in drawings: tos chief explained
+as a kitchen, a 45-second video on YouTube, can we embed the video side by side with the other tos chief video".
+This replaces the line with the link.
+
+**Decision:** the `tos chief` section of the site has two YouTube players side by side, the recording on the
+left and this video on the right, each with its caption and its own "Watch it on YouTube" link. Where two don't
+fit, as on a phone, this video goes below the recording. The README is unchanged.
+
+```
+┌─ site/index.html, section "tos chief" ───────────────┐
+│ ┌─ player ────────────┐    ┌─ player ────────────┐   │
+│ │ the recording       │    │ the kitchen         │   │
+│ └─────────────────────┘    └─────────────────────┘   │
+│  In 47 seconds: …           In 45 seconds: …         │
+│          The tos chief guide · …                     │
+└──────────────────────────────────────────────────────┘
+```
+
+**Example:** a visitor on a laptop sees both videos at once and presses play on the kitchen; it plays in the
+page. On a phone they scroll past the recording to reach it.
+
+**Steps:** 1. `site/index.html`. 2. `CLAUDE.md`. 3. Look at it 1280, 768 and 390 pixels wide. 4. **After the
+user says to push:** look at the page as it is served.
+
+Steps 1 to 3 are done (2026-12-29). In Chrome, from the files on this machine, the two players are side by side at
+1280 and at 768 pixels wide (slightly smaller at 768), and one above the other at 390. Step 4 waits for the push.

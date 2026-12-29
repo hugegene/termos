@@ -92,6 +92,9 @@
                  border: 1px solid var(--term-border); border-radius: 10px; background: var(--term-bg);
                  box-shadow: 0 10px 30px var(--shadow); }
   .shot p { color: var(--muted); font-size: 14px; margin: 10px 0 0; }
+  /* Two videos side by side; one above the other where two don't fit. */
+  .pair { display: flex; flex-wrap: wrap; justify-content: center; gap: 28px 32px; margin-bottom: 24px; }
+  .pair > div { flex: 1 1 260px; max-width: 360px; }
 
   section { padding: 34px 0 6px; }
   h2 { font-size: 26px; margin: 0 0 16px; color: var(--text); }
@@ -206,12 +209,22 @@
       <strong>GitHub, every minute:</strong> when a pull request needs you, it opens a tos tab with Claude Code in your clone of the repo and gives it a one-line instruction, such as <code>/review</code>. Claude waits for you before posting.
       <strong>A folder of issues, every 5 seconds:</strong> one Markdown file for each task, naming the folder to work in. It opens a Claude tab for one issue in each folder at a time, and starts that folder's next issue when you close the tab.</p>
     <div class="shot">
-      <iframe src="https://www.youtube-nocookie.com/embed/DG4FdkNvbkk" width="360" height="640" loading="lazy"
-              title="Video, 47 seconds, with a voice-over: hand Claude Code your tasks and pull requests with tos chief"
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-              referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
-      <p>In 47 seconds: two issues, each solved in a Claude tab of its own, then a review of a pull request. <a href="https://www.youtube.com/shorts/DG4FdkNvbkk">Watch it on YouTube</a></p>
-      <p>The same idea in drawings: <a href="https://www.youtube.com/shorts/KpNb1UbvL1o">tos chief explained as a kitchen</a>, a 45-second video on YouTube.</p>
+      <div class="pair">
+        <div>
+          <iframe src="https://www.youtube-nocookie.com/embed/DG4FdkNvbkk" width="360" height="640" loading="lazy"
+                  title="Video, 47 seconds, with a voice-over: hand Claude Code your tasks and pull requests with tos chief"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+          <p>In 47 seconds: two issues, each solved in a Claude tab of its own, then a review of a pull request. <a href="https://www.youtube.com/shorts/DG4FdkNvbkk">Watch it on YouTube</a></p>
+        </div>
+        <div>
+          <iframe src="https://www.youtube-nocookie.com/embed/KpNb1UbvL1o" width="360" height="640" loading="lazy"
+                  title="Video, 45 seconds, with a voice-over: tos chief explained as a restaurant kitchen, in drawings"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+          <p>In 45 seconds: the same idea in drawings, with tos chief explained as a kitchen. <a href="https://www.youtube.com/shorts/KpNb1UbvL1o">Watch it on YouTube</a></p>
+        </div>
+      </div>
       <p><a href="https://github.com/hugegene/termos/blob/main/docs/chief.md">The tos chief guide</a> · tos chief is an ordinary program that drives tos through its command line: build your own with
          <a href="https://github.com/hugegene/termos/blob/main/docs/cli.md">the tos CLI</a></p>
     </div>

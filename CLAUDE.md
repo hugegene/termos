@@ -77,8 +77,8 @@ This applies to answers in chat and to everything in `docs/`.
   - `scripts/`: `install.sh` (the one-line installer) and `package.sh`, used by `.github/workflows/release.yml`.
     Pushing a tag `v<version>` publishes a release on GitHub (`hugegene/termos`, public, MIT).
   - `site/`: the GitHub Pages site (`https://termos.ji-eeo.com/`), one page with the one-line install.
-    `.github/workflows/pages.yml` deploys it, copying in `docs/images/social-preview.png`. Its two demos are
-    the first two marketing videos, played from YouTube in the page (see `poster.py` below). It links to Jieeo's
+    `.github/workflows/pages.yml` deploys it, copying in `docs/images/social-preview.png`. Its demos are
+    the three marketing videos, played from YouTube in the page (see `poster.py` below). It links to Jieeo's
     YouTube channel and Facebook Page, where the videos are posted, with two buttons beside "View on
     GitHub", under the first video and in the footer.
   - `scripts/social-preview/`: `render.py` makes `docs/images/social-preview.png`, the site's `og:image` and the
@@ -121,9 +121,9 @@ This applies to answers in chat and to everything in `docs/`.
     where its steps are timed to the voice's sentences; the sentences and captions are in the script's `STORY`.
     `--look DIR` writes a picture every half second and no video, to check a change; `--pauses` prints where
     each sentence's pauses are, to time the steps again after changing the words. It was posted on
-    2026-12-29, on Facebook and on YouTube, and the site links to it on YouTube, in a line under the
-    player in its "tos chief" section. The players on the site and the pictures in the README stay the first two
-    videos. Plan: [docs/plans/2026-12-28-diagram-reel.md](docs/plans/2026-12-28-diagram-reel.md).
+    2026-12-29, on Facebook and on YouTube, and the site plays it in its "tos chief" section, beside
+    the second video. The README shows only the first two videos.
+    Plan: [docs/plans/2026-12-28-diagram-reel.md](docs/plans/2026-12-28-diagram-reel.md).
     The first two videos are the demos at the top and under "tos chief" of the README and of the site, by their
     addresses on YouTube: the site plays each in a YouTube player, and the README, which can't hold a player,
     shows a picture of each that is a link. `poster.py` makes those pictures,
