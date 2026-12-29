@@ -216,13 +216,17 @@ impl Screen {
     }
 
     fn wait_until(&self, what: &str, check: impl Fn(&str) -> bool) -> String {
+        self.wait_within(TIMEOUT, what, check)
+    }
+
+    fn wait_within(&self, timeout: Duration, what: &str, check: impl Fn(&str) -> bool) -> String {
         let start = Instant::now();
         loop {
             let text = self.text();
             if check(&text) {
                 return text;
             }
-            if start.elapsed() > TIMEOUT {
+            if start.elapsed() > timeout {
                 panic!("timed out waiting for {what}; the screen shows:\n{text}");
             }
             sleep(Duration::from_millis(50));
@@ -2763,7 +2767,9 @@ fn docs_pane_sorts_by_folder_then_modified() {
         in_order(t, ["docs/cli/c.md", "docs/plans/b.md", "docs/plans/a.md", "README.md"])
     });
     hours_ago("docs/plans/a.md", 0);
-    s.wait_until("a.md above b.md", |t| {
+    // On macOS the files' folders aren't watched: the next listing notices the change, up to 20 seconds later.
+    let timeout = if cfg!(target_os = "macos") { Duration::from_secs(40) } else { TIMEOUT };
+    s.wait_within(timeout, "a.md above b.md", |t| {
         in_order(t, ["docs/cli/c.md", "docs/plans/a.md", "docs/plans/b.md", "README.md"])
     });
 }
