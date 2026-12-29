@@ -442,9 +442,11 @@ as Claude Code does:
   - It asks first, because every program in the session ends (`-y` skips the question). The tabs, panes,
     folders and commands are restored as `tos attach` restores them: commands are typed at the prompt and wait
     for Enter, or run again with `-f` (`--force-run-commands`).
-  - Where `tos claude` was running, the command typed is `tos claude --resume ID`, with the options you gave it, so
+  - Where `tos claude` was running, `tos claude --resume ID` is typed and run, with the options you gave it, without
+    waiting for Enter or `-f`: it only opens the conversation, and sends no message. So
     each tab gets its own conversation back, also after a `/clear` or `/resume` in it. If nothing was said yet, it is
-    `tos claude` alone. A Claude started by tos 0.4.26 or earlier has no hook that tells tos its conversation: it
+    `tos claude` alone, which waits for Enter. A Claude started by tos 0.4.26 or earlier has no hook that
+    tells tos its conversation: it
     comes back as a new one. [The plan](plans/2026-12-29-restart-resumes-claude.md).
   - `tos restart NAME` restarts another session, and `tos restart --all` every running one.
   - Every terminal attached to the session comes back to it. A terminal that only watches (`tos watch`) stops.

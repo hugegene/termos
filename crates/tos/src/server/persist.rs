@@ -2,8 +2,8 @@
 //!
 //! What comes back: tabs, the split layout, names, each terminal's folder, and the finders' state. Programs
 //! can't come back; a command that was running is typed at the new shell's prompt, without Enter. For a Claude
-//! that `tos claude` or an issue's tab started, that command resumes its conversation
-//! (docs/plans/2026-12-29-restart-resumes-claude.md).
+//! that `tos claude` or an issue's tab started, that command resumes its conversation,
+//! and runs by itself (docs/plans/2026-12-29-restart-resumes-claude.md).
 //!
 //! A finder is two panes, its file list and its preview. Each saves the list's pane id as `link`, so they
 //! find each other again. A finder saved before previews were panes of their own gets a new preview pane.
@@ -141,6 +141,13 @@ fn typed_command(cmd: &[String], conversation: Option<&Conversation>) -> Vec<Str
         .unwrap_or_else(|| cmd.to_vec())
 }
 
+/// Whether `typed` only opens `conversation` again. Then a restored session runs it without waiting for Enter: it
+/// sends no message and repeats nothing, unlike any other command, or `claude -p`, which answers a prompt.
+fn only_resumes(typed: &[String], conversation: Option<&Conversation>) -> bool {
+    let Some(id) = conversation.and_then(agents::resumable) else { return false };
+    typed.windows(2).any(|w| w[0] == "--resume" && w[1] == id) && !typed.iter().any(|a| a == "-p" || a == "--print")
+}
+
 /// Joins a command line for typing at a shell prompt, quoting what the shell would split or expand.
 pub fn shell_join(args: &[String]) -> String {
     let safe = |a: &str| !a.is_empty() && a.chars().all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c));
@@ -273,7 +280,8 @@ impl Server {
     }
 
     /// Rebuilds a saved session. Called before any client attaches.
-    /// With `run_commands`, the commands that were running are run, not just typed.
+    /// With `run_commands`, the commands that were running are run, not just typed. One that only resumes a
+    /// conversation always is.
     pub(super) fn restore(&mut self, saved: Saved, run_commands: bool) {
         self.frames = saved.frames;
         let mut links = Links::default();
@@ -301,7 +309,7 @@ impl Server {
             }
         }
         if run_commands {
-            for input in self.pending_input.values_mut() {
+            for input in self.pending_input.values_mut().filter(|input| !input.text.ends_with('\r')) {
                 input.text.push('\r');
             }
         }
@@ -399,7 +407,11 @@ impl Server {
                     }
                 };
                 if let Some(cmd) = p.command.as_ref().filter(|c| !c.is_empty() && !is_restart(c)) {
-                    let text = shell_join(&typed_command(cmd, p.conversation.as_ref()));
+                    let typed = typed_command(cmd, p.conversation.as_ref());
+                    let mut text = shell_join(&typed);
+                    if only_resumes(&typed, p.conversation.as_ref()) {
+                        text.push('\r');
+                    }
                     self.pending_input.insert(id, PendingInput { text, since: Instant::now(), output_seen: false });
                 }
                 id
@@ -465,6 +477,22 @@ mod tests {
         assert!(!is_restart(&args(&["systemctl", "restart", "tos"])));
         assert!(!is_restart(&args(&["tos"])));
         assert!(!is_restart(&[]));
+    }
+
+    #[test]
+    fn only_a_command_that_just_resumes_runs_by_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let transcript = dir.path().join("7c1e.jsonl");
+        let talk = Conversation { id: "7c1e".into(), transcript: transcript.clone() };
+        let resumes = |line: &str, talk| only_resumes(&line.split(' ').map(str::to_owned).collect::<Vec<_>>(), talk);
+        assert!(!resumes("tos claude --resume 7c1e", Some(&talk)), "nothing was said in it");
+        fs::write(&transcript, "{}\n").unwrap();
+        assert!(resumes("tos claude --resume 7c1e --model opus", Some(&talk)));
+        assert!(resumes("tos chief run-issue /q/a.md --resume 7c1e", Some(&talk)));
+        assert!(!resumes("tos claude --resume 7c1e -p go", Some(&talk)), "it would answer the prompt again");
+        assert!(!resumes("tos claude --resume 91ab go", Some(&talk)));
+        assert!(!resumes("tos claude --resume 7c1e", None));
+        assert!(!resumes("make deploy", Some(&talk)));
     }
 
     #[test]

@@ -2832,8 +2832,8 @@ fn agent_launchers_add_their_hook() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("grok isn't on your PATH"));
 }
 
-/// Two tabs run `tos claude` in the same folder, and one did a /clear. After a restart each has the command that
-/// resumes its own conversation at its prompt. Plan: docs/plans/2026-12-29-restart-resumes-claude.md.
+/// Two tabs run `tos claude` in the same folder, and one did a /clear. After a restart each is back in its own
+/// conversation, without a key pressed. Plan: docs/plans/2026-12-29-restart-resumes-claude.md.
 #[test]
 fn a_restored_tab_resumes_its_own_claude_conversation() {
     use std::os::unix::fs::PermissionsExt;
@@ -2907,17 +2907,21 @@ done
     // Long lines wrap on the screen.
     let typed = |pane: u64, what: &str| {
         wait(what, || screen(pane).replace('\n', "").trim_end().ends_with(what).then_some(()));
-        screen(pane).replace('\n', "")
     };
-    let line = typed(panes[0], " claude --resume cleared --model opus");
-    assert!(!line.contains("--settings"), "{line}");
-    typed(panes[1], " claude --resume second");
+    // The conversations open by themselves, as `tos claude` again: with tos's settings and instructions. The id is
+    // once in the line typed and once among what Claude was given.
+    let resumed = |pane: u64, what: &str| {
+        wait(what, || {
+            let text = screen(pane).replace('\n', "");
+            (text.matches(what).count() == 2 && text.contains("claude got: --settings")).then_some(())
+        });
+    };
+    resumed(panes[0], "--resume cleared --model opus");
+    resumed(panes[1], "--resume second");
+    // Any other command waits for Enter, and so does a Claude with nothing to resume.
     typed(panes[2], " claude --verbose");
-    // Enter is enough, and it is `tos claude` again: with tos's settings and instructions.
-    say(panes[1], "", "claude got: --settings");
-    // Once in the line typed, once among what Claude was given.
-    wait("resumed", || (screen(panes[1]).replace('\n', "").matches("--resume second").count() == 2).then_some(()));
-    // Restarted before the new Claude has said where it is: what it was told to resume still stands.
+    // Restarted before the new Claude has said where it is: what it was told to resume still stands,
+    // though it waits for Enter, as tos doesn't know the conversation.
     env.tos(&["kill"]);
     s.wait_exit();
     let s = env.attach(150, 40);

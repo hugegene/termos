@@ -368,9 +368,10 @@ fn a_restarted_session_brings_an_issues_conversation_back() {
     run(&["-s", &session, "action", "new-tab", "-n", "iss-widgets-export", "--", TOS, "chief", "run-issue", file]);
     let first = started(1);
     let mut again = Vec::new();
-    for n in [2, 3] {
+    // It resumes with or without `-f`.
+    for (n, args) in [(2, &["attach", "-b", &session][..]), (3, &["attach", "-b", "-f", &session][..])] {
         run(&["kill", &session]);
-        run(&["attach", "-b", "-f", &session]);
+        run(args);
         again.push(started(n));
     }
     let open = tab();

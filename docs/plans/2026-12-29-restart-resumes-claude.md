@@ -8,8 +8,11 @@
 
 `tos claude` gives Claude a second hook, for `SessionStart`, that runs the same `tos hook --agent claude`. It tells
 the session's server which conversation the pane's Claude is in. The server saves that with the pane, and a restored
-pane has `tos claude --resume ID` typed at its prompt in place of the long `claude --settings …` line. As for every
-restored command, it waits for Enter, or runs by itself with `tos restart -f`.
+pane has `tos claude --resume ID` typed at its prompt in place of the long `claude --settings …` line. It
+runs without waiting for Enter (changed on 2026-12-29, for tos 0.4.28, at the user's request: in 0.4.27 it waited, as
+every other restored command still does without `-f`). It is safe to run unasked because it only opens the
+conversation and sends no message. A `tos claude` with nothing to resume, or whose conversation isn't known, waits.
+It is the same after `tos restart` and after attaching to an ended session.
 
 An issue's tab of `tos chief` comes back as `tos chief run-issue FILE --resume ID`: the script starts Claude in that
 conversation without sending the first message again, and still closes the tab when Claude exits.
@@ -25,7 +28,7 @@ hour ago and has talked since. The user types `tos restart`.
 │ (after /clear)           │                           └────────────┬─────────────┘
 └──────────────────────────┘                                        │ 2. pane, CLAUDE_PID,
               ▲                                                      │    conversation 7c1e…,
-              │ 6. Enter: Claude, with conversation 7c1e…            ▼    its transcript file
+              │ 6. runs: Claude, with conversation 7c1e…            ▼    its transcript file
 ┌─────────────┴────────────┐ 5. typed: tos claude      ┌──────────────────────────┐
 │ the restored pane,       │    --resume 7c1e…         │ server of session "main" │
 │ a shell in ~/jieeostocks │ ◀──────────────────────── │                          │
@@ -46,7 +49,7 @@ hour ago and has talked since. The user types `tos restart`.
 4. The new server sees that the saved command has tos's own settings file, so `tos claude` started it.
 5. It types `tos claude --resume 7c1e…`. Going through `tos claude` gives Claude its hooks and instructions again.
    The second tab gets its own id the same way.
-6. The user presses Enter.
+6. It runs, and the conversation is open.
 
 ## What is typed
 
@@ -89,6 +92,8 @@ prompt: Claude then says that the option lacks its value, which is better than s
 - **Pull request tabs** (`tos chief run …`) run plain `claude`, not `tos claude`, and still start afresh.
 
 ## Checked
+
+For 0.4.27, where the command waited for Enter (the two tests now check that it runs by itself):
 
 - With the real Claude Code 2.1.358: two tabs in one folder, "melon" in one; "lemon", `/clear`, "grape" in the other.
   After `tos kill` and `tos attach`, each had its own `tos claude --resume ID --model haiku` typed, and Enter brought
