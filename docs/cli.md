@@ -260,6 +260,10 @@ documentation. The same goes for shell commands: `tos gemini`'s hook also runs a
   - For example, `docs/plans/a.md` modified at 10:00, `docs/cli/c.md` at 11:00 and `docs/plans/b.md` at 12:00 are
     listed as `docs/cli/c.md`, `docs/plans/b.md`, `docs/plans/a.md`. Modify `docs/plans/a.md`, in any program, and
     it moves above `docs/plans/b.md`.
+  - In the folder of [`tos chief`'s issue queue](chief.md), `todo/` comes first, then `doing/`, then `done/`, then
+    the rest. When the poller moves an issue from `todo/` to `doing/`, it moves to that group in the list. This
+    applies to any listed folder with all three of these folders directly in it.
+    [The plan](plans/2026-12-30-docs-pane-issue-queue-order.md).
   - The time on the right of each header is when the file was last modified.
   - A change shows at once on Linux, in the first 200 folders with Markdown files. In further folders, and on
     macOS in folders where the agent has written nothing, it can take 20 seconds.

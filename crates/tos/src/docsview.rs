@@ -2,7 +2,8 @@
 //! line per Markdown file an agent wrote, `server/docs_pane.rs`) and shows the files as an accordion: a header
 //! line per file, and one file open below its header, drawn with the finder's Markdown renderer. With the agent's
 //! files come the other Markdown files of the git repository the pane starts in (or of its folder, outside a
-//! repository), listed again by a thread of their own. The list is sorted by folder, then by last modified.
+//! repository), listed again by a thread of their own. The list is sorted by folder, then by last modified;
+//! in `tos chief`'s issue queue the folders go `todo`, `doing`, `done`.
 //! Text in the open file is selected and copied as in the finder's preview, with the same code (`select.rs`);
 //! being a program, it copies by writing OSC 52, which `tos` passes on to the clipboard.
 //! In the list, `/` filters the headers by path, with the finder's matching, and by title and text (`search.rs`).
@@ -13,7 +14,8 @@
 //! Plans: docs/plans/2026-11-17-agent-plan-pane.md, docs/plans/2026-11-21-preview-select-copy.md,
 //! docs/plans/2026-11-23-docs-pane-filter.md, docs/plans/2026-11-27-docs-pane-follow-filter.md,
 //! docs/plans/2026-12-12-docs-pane-back-and-search.md, docs/plans/2026-12-12-find-in-preview-and-docs.md,
-//! docs/plans/2026-12-14-docs-pane-drag-scroll.md, docs/plans/2026-12-29-docs-pane-sorted-by-folder.md.
+//! docs/plans/2026-12-14-docs-pane-drag-scroll.md, docs/plans/2026-12-29-docs-pane-sorted-by-folder.md,
+//! docs/plans/2026-12-30-docs-pane-issue-queue-order.md.
 
 mod search;
 
@@ -208,10 +210,27 @@ fn folder_of(label: &str) -> &str {
     label.rsplit_once('/').map_or("", |(d, _)| d)
 }
 
+/// The folders of `tos chief`'s issue queue, in the order they are listed.
+const QUEUE: [&str; 3] = ["todo", "doing", "done"];
+
+/// Whether `root` is an issue queue: it has the three folders that the poller makes.
+fn is_queue(root: &Path) -> bool {
+    QUEUE.iter().all(|state| root.join(state).is_dir())
+}
+
+/// What a label's folder is sorted by: alphabetical, with the top folder last. In an issue queue, `todo`, `doing`
+/// and `done` (and folders inside them) come before the others, in that order.
+fn folder_order(label: &str, queue: bool) -> (bool, usize, &str) {
+    let folder = folder_of(label);
+    let state = folder.split('/').next();
+    let rank = if queue { QUEUE.iter().position(|q| Some(*q) == state).unwrap_or(QUEUE.len()) } else { 0 };
+    (folder.is_empty(), rank, folder)
+}
+
 /// The accordion's state.
 #[derive(Default)]
 pub struct Docs {
-    /// Sorted by folder, then most recently modified first (`arrange`).
+    /// Sorted by folder (`folder_order`), then most recently modified first (`arrange`).
     pub entries: Vec<Entry>,
     /// The open section.
     pub open: Option<usize>,
@@ -243,6 +262,8 @@ pub struct Docs {
     note: Option<String>,
     /// The folder whose Markdown files are listed: the git repository the pane is in, or the pane's folder.
     root: Option<PathBuf>,
+    /// `root` is an issue queue (`is_queue`), as of the last listing.
+    queue: bool,
     /// Files dropped with `x`: listing the folder again doesn't bring them back, the agent writing them does.
     dropped: HashSet<PathBuf>,
     /// With nothing open, the list of headers: the first one on screen, and how many rows it had last time.
@@ -428,7 +449,8 @@ impl Docs {
 
     /// A docs pane that labels files relative to `root`, the folder it lists.
     pub fn with_root(root: Option<PathBuf>) -> Docs {
-        Docs { root, ..Docs::new() }
+        let queue = root.as_deref().is_some_and(is_queue);
+        Docs { root, queue, ..Docs::new() }
     }
 
     /// Reads the list's new lines. Only whole lines count: a line still being written waits for next time.
@@ -487,6 +509,7 @@ impl Docs {
 
     /// Adds the folder's Markdown files that aren't listed yet.
     pub fn add_files(&mut self, files: Vec<PathBuf>) {
+        self.queue = self.root.as_deref().is_some_and(is_queue);
         let known: HashSet<&Path> = self.entries.iter().map(|e| e.path.as_path()).collect();
         let new: Vec<PathBuf> =
             files.into_iter().filter(|f| !known.contains(f.as_path()) && !self.dropped.contains(f)).collect();
@@ -504,13 +527,13 @@ impl Docs {
         }
     }
 
-    /// Sorts the entries: by folder in alphabetical order, the top folder's files last, and in a folder the most
-    /// recently modified first. The open and highlighted ones stay the same files, and so do those on screen, for
+    /// Sorts the entries: by folder (`folder_order`), and in a folder the most recently modified first. The open and highlighted ones stay the same files, and so do those on screen, for
     /// a click before the next draw. Returns where entry `i` went.
     fn arrange(&mut self, i: usize) -> usize {
+        let queue = self.queue;
         let compare = |a: &Entry, b: &Entry| {
-            let (fa, fb) = (folder_of(&a.label), folder_of(&b.label));
-            (fa.is_empty(), fa, Reverse(a.modified), &a.label).cmp(&(fb.is_empty(), fb, Reverse(b.modified), &b.label))
+            let (fa, fb) = (folder_order(&a.label, queue), folder_order(&b.label, queue));
+            (fa, Reverse(a.modified), &a.label).cmp(&(fb, Reverse(b.modified), &b.label))
         };
         if self.entries.is_sorted_by(|a, b| compare(a, b).is_le()) {
             return i;
@@ -566,30 +589,32 @@ impl Docs {
         self.by_folder && !self.filtered() && self.typing.is_none()
     }
 
-    /// The lines of the list, in order. With a line per folder: the agent's files on top, then each folder in alphabetical
-    /// order with its files under it when unfolded (or when one of them is open), then the top folder's files.
+    /// The lines of the list, in order. With a line per folder: the agent's files on top, then each folder
+    /// (`folder_order`) with its files under it when unfolded (or when one of them is open), then the top folder's files.
     fn items(&self) -> Vec<Item> {
         if !self.grouped() {
             return self.matches().into_iter().map(|(i, why)| Item::File { i, why, nested: false }).collect();
         }
         let mut out = Vec::new();
-        let mut folders: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+        let mut folders: BTreeMap<(bool, usize, &str), Vec<usize>> = BTreeMap::new();
         for (i, e) in self.entries.iter().enumerate() {
             if e.by_agent {
                 out.push(Item::File { i, why: Why::Name, nested: false });
             } else {
-                folders.entry(folder_of(&e.label)).or_default().push(i);
+                folders.entry(folder_order(&e.label, self.queue)).or_default().push(i);
             }
         }
-        let top = folders.remove("");
-        for (name, files) in folders {
+        for ((top, _, name), files) in folders {
+            if top {
+                out.extend(files.into_iter().map(|i| Item::File { i, why: Why::Name, nested: false }));
+                continue;
+            }
             let unfolded = self.unfolded.contains(name) || self.open.is_some_and(|o| files.contains(&o));
             out.push(Item::Folder { name: name.to_owned(), count: files.len(), unfolded });
             if unfolded {
                 out.extend(files.into_iter().map(|i| Item::File { i, why: Why::Name, nested: true }));
             }
         }
-        out.extend(top.into_iter().flatten().map(|i| Item::File { i, why: Why::Name, nested: false }));
         out
     }
 
@@ -2119,6 +2144,41 @@ mod tests {
         assert_eq!(labels(&docs)[1], "docs/plans/b.md");
         assert_eq!(docs.open, Some(1));
         assert_eq!(docs.header_rows, [(1, 1)]);
+    }
+
+    #[test]
+    fn an_issue_queue_lists_todo_then_doing_then_done() {
+        let names = ["CLAUDE.md", "done/a.md", "doing/b.md", "done/c.md", "todo/d.md", "notes/e.md", "todo/f.md"];
+        let (dir, paths) = folder(&names);
+        let mut docs = Docs::with_root(Some(dir.path().to_path_buf()));
+        docs.add_files(paths.clone());
+        docs.following = false;
+        let sorted = ["todo/f.md", "todo/d.md", "doing/b.md", "done/c.md", "done/a.md", "notes/e.md", "CLAUDE.md"];
+        assert_eq!(labels(&docs), sorted);
+
+        // The poller moves f.md to doing/. Its modification time stays, and is later than b.md's.
+        let moved = dir.path().join("doing/f.md");
+        fs::rename(&paths[6], &moved).unwrap();
+        docs.refresh();
+        docs.add_files(vec![moved]);
+        assert_eq!(labels(&docs)[..4], ["todo/d.md", "doing/f.md", "doing/b.md", "done/c.md"]);
+
+        // t: the folders are in the same order.
+        docs.key(key(KeyCode::Char('t')));
+        let rows = screen(&mut docs, 40, 12);
+        for (row, start) in rows[1..].iter().zip(["▸ todo/", "▸ doing/", "▸ done/", "▸ notes/", "▸ CLAUDE.md"])
+        {
+            assert!(row.starts_with(start), "{rows:?}");
+        }
+    }
+
+    /// Without all three of the queue's folders, the order is alphabetical.
+    #[test]
+    fn a_folder_with_only_todo_and_done_is_no_issue_queue() {
+        let (dir, paths) = folder(&["todo/a.md", "done/b.md", "README.md"]);
+        let mut docs = Docs::with_root(Some(dir.path().to_path_buf()));
+        docs.add_files(paths);
+        assert_eq!(labels(&docs), ["done/b.md", "todo/a.md", "README.md"]);
     }
 
     #[test]
