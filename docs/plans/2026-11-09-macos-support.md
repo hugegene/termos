@@ -96,6 +96,8 @@ Today, step 1 reads `/proc/4242/cwd`, which doesn't exist on macOS. The tab fall
   - A `macos-latest` runner runs `cargo test --workspace` after `brew install poppler`, which runs the e2e
     tests for real. The repo is public, so macOS minutes are free.
 - [ ] **On the user's Mac, by hand:**
+  - *2026-12-30:* CI's Mac has since tested two of these, tab names that follow `cd` and restoring after `tos kill`.
+    [The check for glitches on macOS](../findings/2026-12-30-macos-glitch-check.md) has the current list to try by hand.
   - Images in iTerm2 and Ghostty: does `poll()` on stdin work for the terminal query (`client.rs:425`)? If not,
     use `select()`.
   - The Option key as Alt (`Alt+s`, `Alt+q` in the finder). *2026-11-13:* the finder now saves with `Ctrl+s` and
