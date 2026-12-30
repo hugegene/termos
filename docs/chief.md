@@ -247,6 +247,30 @@ export button does nothing". That Claude reads the folder's `CLAUDE.md` and writ
    close it yourself.
 5. The poller sees that the tab is gone, moves the file to `done/`, and starts the next file in `todo/` for that folder.
 
+**The tab you write issues in clears itself.** Once the Claude in `~/tos-issues` has written an issue and finished
+its reply, tos waits 60 seconds (`ISSUE_CLEAR_SECS`), so that you can read it or ask for a change. Then it types
+`/clear` in that tab, or closes the tab if another such tab in the session is fresh already: started or cleared,
+with no message sent since, and nothing typed in it. For example, tabs A and B are both writing issues:
+
+```
+ ┌───────────────────────┐ 1. hook: issue written, reply finished  ┌───────────────────────────────────┐
+ │ tab A: tos claude     │ ──────────────────────────────────────▶ │ tos chief clear-later, one for    │
+ │ in ~/tos-issues       │ ◀────────────────────────────────────── │ each tab, waits 60 s              │
+ └───────────────────────┘ 2. no other tab is fresh: types /clear  │                                   │
+ ┌───────────────────────┐ 3. hook: issue written, reply finished  │                                   │
+ │ tab B: tos claude     │ ──────────────────────────────────────▶ │                                   │
+ │ in ~/tos-issues       │ ◀────────────────────────────────────── │                                   │
+ └───────────────────────┘ 4. tab A is fresh: closes tab B         └───────────────────────────────────┘
+```
+
+- **Typing anything in the tab cancels it,** sent or not. A draft stays in the input box, unsent.
+- **A reply that wrote no issue changes nothing,** such as an answer to a question. That includes a question you
+  ask within the 60 seconds: the tab then keeps its conversation, until you have it write or change an issue.
+- **A tab you've split is cleared, never closed,** so your other panes stay. The docs pane doesn't count.
+- It works in a Claude started with `tos claude` in the folder itself. After changing `ISSUES_DIR`, or updating from
+  tos 0.4.30 or older, start those Claudes again.
+- `chief.log` says which tab was cleared or closed.
+
 **One issue needs another.** An issue names the issues that must be solved before it on a `depends:` line under
 `repo:`, as whole file names, separated by commas when there are several:
 
@@ -417,6 +441,7 @@ For PR 487 that tab starts with "Review PR #487 with /review, and wait for me be
 | `CLAUDE_MODEL`, `NTFY_TOPIC` | (empty) | optional model; optional phone notifications via ntfy.sh |
 | `ISSUES_DIR` | (empty: off) | the issue queue's folder, such as `~/tos-issues` (see "The issue queue") |
 | `ISSUE_POLL_SECS` | `5` | seconds between looks at the issue queue |
+| `ISSUE_CLEAR_SECS` | `60` | how long a tab in which Claude wrote an issue waits before it clears itself or closes; typing cancels it |
 | `MESSAGE_REVIEW`, `MESSAGE_REREVIEW`, `MESSAGE_FIX`, `MESSAGE_REPLY`, `MESSAGE_ISSUE` | (chief's own) | see "Changing the first messages" |
 
 ## Notes
@@ -436,6 +461,7 @@ For PR 487 that tab starts with "Review PR #487 with /review, and wait for me be
   - `cache/claude-settings.json`: the generated tab settings (hooks and read-only allows)
   - `cache/claude-settings-issue.json`: the same for an issue's tab, plus the docs pane's hook, because Claude
     Code uses only the last settings file it is given, and this one comes after `tos claude`'s own
+  - `cache/issue-writers.json`: which tabs in the issue queue's folder are fresh, and which issues each has written
 - **The script,** in `~/.local/share/termos/chief/`. `tos chief` writes these files, and writes one again when the
   `tos` you run holds a different one:
   - `chief.py`: the script. Start it as `tos chief …`, which tells it where your settings and its state are.

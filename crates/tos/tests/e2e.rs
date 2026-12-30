@@ -2826,6 +2826,28 @@ fn agent_launchers_add_their_hook() {
     launch(&["claude"]);
     assert_eq!(read_args().len(), 2);
 
+    // In the folder of tos chief's issue queue, Claude also tells `tos chief` what happens. Elsewhere it doesn't.
+    let queue = env.root.join("queue");
+    fs::create_dir_all(&queue).unwrap();
+    fs::write(config.join("termos/chief.env"), format!("ISSUES_DIR={}\n", queue.display())).unwrap();
+    let ran = Command::new(TOS)
+        .arg("claude")
+        .current_dir(&queue)
+        .envs(env.vars.iter().map(|(k, v)| (k, v)))
+        .env("PATH", &path)
+        .env("XDG_CONFIG_HOME", &config)
+        .output()
+        .unwrap();
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    let watched = env.root.join("state/agents/claude/settings-issues.json");
+    assert_eq!(read_args(), ["--settings", watched.to_str().unwrap()]);
+    let hooks: serde_json::Value = serde_json::from_str(&fs::read_to_string(&watched).unwrap()).unwrap();
+    let command = hooks["hooks"]["Stop"][0]["hooks"][0]["command"].as_str().unwrap();
+    assert!(command.ends_with(" chief hook queue"), "{command}");
+    launch(&["claude"]);
+    assert_eq!(read_args(), ["--settings", settings.to_str().unwrap()]);
+    assert!(!fs::read_to_string(&settings).unwrap().contains("chief hook"));
+
     // An agent that isn't installed.
     let out = launch(&["grok"]);
     assert!(!out.status.success());

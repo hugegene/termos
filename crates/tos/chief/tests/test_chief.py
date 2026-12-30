@@ -1053,8 +1053,8 @@ class Issues(unittest.TestCase):
         self.assertEqual(closed, [("close-tab-by-id", "7")] * 2)
 
 
-class Session(unittest.TestCase):
-    """Rounds in a real tos session, as chief uses it."""
+class InSession(unittest.TestCase):
+    """A real tos session, as chief uses it, for the tests of the classes below."""
 
     def setUp(self):
         if not shutil.which("tos"):
@@ -1147,6 +1147,10 @@ class Session(unittest.TestCase):
     def listed(self):
         """The names of every session listed, running or exited."""
         return [line.split()[0] for line in self.tos("list-sessions", "-n").stdout.splitlines() if line.split()]
+
+
+class Session(InSession):
+    """Rounds in a real tos session."""
 
     def test_a_round(self):
         """start, a job's tab, its pane finding its own tab, "close the tab", and stop."""
@@ -1380,6 +1384,233 @@ class Session(unittest.TestCase):
         m.tos_action("write-chars", "-p", str(old), "\r")
         self.assertTrue(wait_for(lambda: "the poller is already running" in screen()), screen())
         self.assertEqual(self.names().count("tos-chief"), 1)
+
+
+# Claude Code's stand-in in the queue's folder: it draws the input box as Claude Code 2.1.358 does, and runs the
+# hooks of the settings file it's given. "issue NAME" writes an issue, "change NAME" changes one, /clear clears, and
+# anything else is only answered.
+WRITER = r"""#!/usr/bin/env python3
+import json, os, subprocess, sys, termios, tty
+hooks = json.load(open(sys.argv[sys.argv.index("--settings") + 1]))["hooks"]
+
+def fire(event, **more):
+    for entry in hooks.get(event, []):
+        for h in entry["hooks"]:
+            subprocess.run(h["command"], shell=True, text=True,
+                           input=json.dumps(dict(more, hook_event_name=event, cwd=os.getcwd())))
+
+def draw(typed):
+    rule = "\x1b[38;2;136;136;136m" + "\u2500" * os.get_terminal_size().columns + "\x1b[0m"
+    box = typed or '\x1b[2mTry "write a test for <filepath>"\x1b[0m'
+    print(f"\x1b[2J\x1b[H\u25cf {said}\r\n{rule}\r\n\u276f\xa0{box}\r\n{rule}\r\n  auto mode on", end="", flush=True)
+
+tty.setraw(0)
+said, typed = "fresh", ""
+fire("SessionStart", source="startup")
+draw(typed)
+while True:
+    for c in os.read(0, 1024).decode():
+        if c != "\r":
+            typed += c
+            continue
+        line, typed = typed, ""
+        if line == "/clear":
+            said = "fresh"
+            fire("SessionStart", source="clear")
+            continue
+        fire("UserPromptSubmit", prompt=line)
+        verb, _, name = line.partition(" ")
+        if verb in ("issue", "change"):
+            path = os.path.join(os.getcwd(), "todo", name)
+            with open(path, "a") as f:
+                f.write("# A task\n")
+            fire("PostToolUse", tool_name="Write", tool_input={"file_path": path})
+        said = "answered " + line
+        fire("Stop")
+    draw(typed)
+"""
+
+
+class InputBox(unittest.TestCase):
+    """What is typed in Claude Code's input box, read from the pane's screen."""
+
+    RULE = "\x1b[0;38;2;136;136;136m" + "─" * 30 + "\x1b[0m"
+
+    def box(self, *lines, footer="  auto mode on"):
+        m = load(self.root)
+        return m.input_box("\n".join(["● Done.", self.RULE, *lines, self.RULE, footer]))
+
+    def setUp(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.root = make_copy(tmp, {})
+
+    def test_a_suggestion_isnt_typed(self):
+        self.assertEqual(self.box("❯\xa0"), ("", False))
+        self.assertEqual(self.box("❯\xa0\x1b[0;2mclose the tab\x1b[0m"), ("", False))
+
+    def test_a_draft_is(self):
+        self.assertEqual(self.box("❯\xa0also please"), ("also please", False))
+        self.assertEqual(self.box("❯\xa0", "  second line")[0], "second line")
+        # The 2 in a colour isn't the style "dim".
+        self.assertEqual(self.box("❯\xa0\x1b[0;38;2;177;185;249m/clear\x1b[0m")[0], "/clear")
+        self.assertEqual(self.box("❯\xa0\x1b[0;38;5;2m/clear\x1b[0m")[0], "/clear")
+
+    def test_no_box(self):
+        m = load(self.root)
+        self.assertEqual(m.input_box("$ ls\nREADME.md"), (None, False))
+        self.assertIsNone(self.box("! ls")[0])  # a shell command
+
+    def test_working(self):
+        self.assertEqual(self.box("❯", footer="  auto mode on · esc to interrupt"), ("", True))
+
+
+class IssueWriters(InSession):
+    """The tabs where issues are written, in a real tos session, with Claude Code's stand-in."""
+
+    WAIT = 3
+
+    def setUp(self):
+        super().setUp()
+        self.queue = os.path.join(self.tmp, "queue")
+        write_config(self.root, dict(self.config, ISSUES_DIR=self.queue, ISSUE_CLEAR_SECS=str(self.WAIT)))
+        self.m = load(self.root)
+        self.m.ensure_issue_dirs()
+        self.claude = os.path.join(self.tmp, "writer")
+        with open(self.claude, "w") as f:
+            f.write(WRITER)
+        os.chmod(self.claude, 0o755)
+        # `tos claude`, which becomes Claude Code with a settings file of its own.
+        self.tos_claude = os.path.join(self.tmp, "launcher", "tos")
+        os.makedirs(os.path.dirname(self.tos_claude))
+        with open(self.tos_claude, "w") as f:
+            f.write(f'#!/bin/sh\nexec "{self.claude}" --settings "{self.tmp}/{self.m.WRITER_SETTINGS}"\n')
+        os.chmod(self.tos_claude, 0o755)
+        # As `tos claude` writes it there: crates/tos/src/agents.rs.
+        self.settings = os.path.join(self.tmp, self.m.WRITER_SETTINGS)
+        os.makedirs(os.path.dirname(self.settings))
+        hook = [{"hooks": [{"type": "command", "command": f"{sys.executable} {self.root}/chief.py hook queue"}]}]
+        with open(self.settings, "w") as f:
+            json.dump({"hooks": dict.fromkeys(("SessionStart", "UserPromptSubmit", "PostToolUse", "Stop"), hook)}, f)
+        self.m.ensure_session()
+
+    def open(self, name, by_command=True):
+        """A tab with the stand-in, opened with `tos claude` as its command or typed at its shell. Returns its pane."""
+        if by_command:
+            self.m.tos_action("new-tab", "-n", name, "-c", self.queue, "--", self.tos_claude, "claude")
+        else:
+            self.m.tos_action("new-tab", "-n", name, "-c", self.queue)
+            self.m.tos_action("write-chars", f"{self.tos_claude} claude\r")
+        pane = wait_for(lambda: next((str(p["id"]) for p in self.panes() if p["tab_name"] == name), None))
+        self.assertTrue(wait_for(lambda: "fresh" in self.screen(pane)), self.screen(pane))
+        return pane
+
+    def panes(self):
+        return json.loads(self.m.tos_action("list-panes", "-j").stdout)
+
+    def screen(self, pane):
+        """The pane's text, in one line: a narrow pane wraps it."""
+        return self.m.tos_action("dump-screen", "-p", pane).stdout.replace("\n", "")
+
+    def type(self, pane, text, enter=True):
+        self.m.tos_action("write-chars", "-p", pane, text + ("\r" if enter else ""))
+
+    def say(self, pane, text):
+        self.type(pane, text)
+        self.assertTrue(wait_for(lambda: f"answered {text}" in self.screen(pane)), self.screen(pane))
+
+    def fresh(self, pane):
+        return "● fresh" in self.screen(pane)
+
+    def test_one_tab_is_cleared(self):
+        a = self.open("a")
+        self.say(a, "issue 2026-01-01-0900-widgets-one.md")
+        time.sleep(self.WAIT - 1.5)
+        self.assertFalse(self.fresh(a), "cleared before the wait was over")
+        self.assertTrue(wait_for(lambda: self.fresh(a)), self.screen(a))
+        self.assertIn("a", self.names())
+        # And again, in the conversation that follows.
+        self.say(a, "issue 2026-01-01-0901-widgets-two.md")
+        self.assertTrue(wait_for(lambda: self.fresh(a)), self.screen(a))
+
+    def test_of_two_tabs_that_finish_together_one_is_left(self):
+        a, b = self.open("a"), self.open("b", by_command=False)
+        self.type(a, "issue 2026-01-01-0900-widgets-one.md")
+        self.type(b, "issue 2026-01-01-0900-gears-two.md")
+        left = lambda: [n for n in self.names() if n in "ab"]
+        self.assertTrue(wait_for(lambda: len(left()) == 1, 20), left())
+        self.assertTrue(wait_for(lambda: self.fresh({"a": a, "b": b}[left()[0]])))
+        time.sleep(self.WAIT)
+        self.assertEqual(len(left()), 1)
+
+    def test_a_fresh_tab_with_a_draft_in_it_doesnt_count(self):
+        a, b = self.open("a"), self.open("b")
+        self.type(a, "a new task", enter=False)
+        self.say(b, "issue 2026-01-01-0900-widgets-one.md")
+        self.assertTrue(wait_for(lambda: self.fresh(b)), self.screen(b))
+        self.assertIn("a new task", self.screen(a))
+        self.assertTrue({"a", "b"} <= set(self.names()))
+
+    def test_what_you_type_keeps_the_conversation(self):
+        a, b, c = self.open("a"), self.open("b"), self.open("c")
+        for pane, name in ((a, "one"), (b, "two"), (c, "three")):
+            self.say(pane, f"issue 2026-01-01-0900-widgets-{name}.md")
+        self.type(a, "also please", enter=False)  # a draft
+        self.say(b, "why that name?")  # a message, whose reply writes no issue
+        # A draft typed and taken back: the stand-in has no Backspace, so /clear by hand, which ends the wait too.
+        self.type(c, "/clear")
+        time.sleep(self.WAIT + 4)
+        self.assertIn("also please", self.screen(a))
+        self.assertIn("answered issue", self.screen(a))
+        self.assertIn("answered why that name?", self.screen(b))
+        self.assertTrue({"a", "b", "c"} <= set(self.names()), self.names())
+        # Changing the issue it wrote counts as writing it: c is fresh, so b closes.
+        self.say(b, "change 2026-01-01-0900-widgets-two.md")
+        self.assertTrue(wait_for(lambda: "b" not in self.names()), self.names())
+
+    def test_a_reply_that_wrote_no_issue_changes_nothing(self):
+        with open(os.path.join(self.queue, "todo", "2026-01-01-0800-widgets-old.md"), "w") as f:
+            f.write("# An older issue\n")
+        a, b = self.open("a"), self.open("b")
+        self.say(a, "what is open?")
+        self.say(b, "change 2026-01-01-0800-widgets-old.md")  # not one this conversation wrote
+        time.sleep(self.WAIT + 3)
+        self.assertIn("answered what is open?", self.screen(a))
+        self.assertIn("answered change", self.screen(b))
+
+    def test_a_claude_typed_at_a_shell_is_cleared(self):
+        a = self.open("a", by_command=False)
+        self.say(a, "issue 2026-01-01-0900-widgets-one.md")
+        self.assertTrue(wait_for(lambda: self.fresh(a)), self.screen(a))
+
+    def test_a_split_tab_is_cleared_not_closed(self):
+        a, b = self.open("a"), self.open("b")
+        self.m.tos_action("new-pane")  # a shell of yours, in b's tab
+        self.say(b, "issue 2026-01-01-0900-widgets-one.md")
+        self.assertTrue(wait_for(lambda: self.fresh(b)), self.screen(b))
+        self.assertIn("b", self.names())
+        self.assertTrue(self.fresh(a))
+
+    def test_which_shell_commands_write_an_issue(self):
+        m, todo = self.m, os.path.join(self.queue, "todo")
+        name = "2026-01-01-0900-widgets-one.md"
+        path = os.path.join(todo, name)
+        with open(path, "w") as f:
+            f.write("# One\n")
+        wrote = lambda command, known=(), created=(): m.issues_written(
+            {"tool_input": {"command": command}, "duration_ms": 50}, known, created)
+        heredoc = "cat > todo/$(date +%Y-%m-%d-%H%M)-widgets-one.md <<'E'"
+        self.assertEqual(wrote(heredoc), [name])
+        self.assertEqual(wrote("ls todo"), [])  # another tab's
+        self.assertEqual(wrote(f"sed -i s/a/b/ todo/{name}", known=[name]), [])
+        self.assertEqual(wrote(f"sed -i s/a/b/ todo/{name}", known=[name], created=[name]), [name])
+        # The poller has moved it: still this command's, by the time it was written.
+        os.rename(path, os.path.join(self.queue, "doing", name))
+        self.assertEqual(wrote(heredoc), [name])
+        # Only read, a while after it was written.
+        old = time.time() - 60
+        os.utime(os.path.join(self.queue, "doing", name), (old, old))
+        self.assertEqual(wrote(f"cat doing/{name}"), [])
 
 
 def poller_pid(root):

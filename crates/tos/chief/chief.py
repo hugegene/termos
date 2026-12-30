@@ -135,7 +135,7 @@ def load_config():
     cfg = {"GH_USER": "", "POLL_SECS": "60", "MAX_JOBS": "3", "LAG_SECS": "300", "MUX": "", "SESSION": "",
            "ZELLIJ_SESSION": "", "CLAUDE_MODEL": "", "NTFY_TOPIC": "", "IGNORE_AUTHORS": "Copilot",
            "PERMISSION_MODE": "auto", "REPO_DIRS": "", "CLOSE_GRACE_SECS": "15", "CLAUDE_EFFORT": "",
-           "ISSUES_DIR": "", "ISSUE_POLL_SECS": "5"}
+           "ISSUES_DIR": "", "ISSUE_POLL_SECS": "5", "ISSUE_CLEAR_SECS": "60"}
     path = CONFIG_FILE
     if os.path.exists(path):
         with open(path) as f:
@@ -1926,12 +1926,260 @@ def cmd_cleanup(a):
                 log(f"cleanup: removed {w['path']} and branch {branch} ({prn} merged)")
 
 
+# ---------------------------------------------------------------- the tabs where issues are written
+
+# `tos claude` started in the queue's folder writes your tasks into todo/. Once such a Claude has written an issue
+# and you've left it alone for ISSUE_CLEAR_SECS, its tab clears itself, or closes if another one is fresh already:
+# started or cleared, with no message sent since. `tos claude` adds the hook `tos chief hook queue` there
+# (crates/tos/src/agents.rs), and what it has seen of each tab's conversation is kept in one file.
+# Plan: docs/plans/2026-12-30-clear-issue-writing-tabs.md.
+WRITERS_FILE = os.path.join(CACHE, "issue-writers.json")
+WRITER_SETTINGS = "claude/settings-issues.json"  # in the command line of a Claude that `tos claude` started there
+SCREEN_TRIES = 3  # looks in a row that find no input box before it counts as you being in a menu
+WAKE_SECS = 600  # how much longer to wait for a Claude that went on by itself, such as after a background command
+
+
+@contextlib.contextmanager
+def file_lock(name):
+    os.makedirs(CACHE, exist_ok=True)
+    with open(os.path.join(CACHE, name), "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+@contextlib.contextmanager
+def writers():
+    """What the hooks know of each conversation, by "session:pane", to read and change. Held only for a moment:
+    the hooks wait for it. For each one:
+      fresh    started or cleared, and no message sent since
+      known    the queue's files when you last sent a message: any other is new
+      created  the issues this conversation has written
+      wrote    whether the reply being written has written or changed one of those
+      pending  the wait that will clear or close the tab, or None"""
+    with file_lock("issue-writers.lock"):
+        try:
+            with open(WRITERS_FILE) as f:
+                all_ = json.load(f)
+        except (OSError, ValueError):
+            all_ = {}
+        before = json.dumps(all_)
+        yield all_
+        if json.dumps(all_) != before:
+            tmp = f"{WRITERS_FILE}.tmp"
+            with open(tmp, "w") as f:
+                json.dump(all_, f)
+            os.replace(tmp, WRITERS_FILE)
+
+
+def queue_paths():
+    """Every issue file, by name. The poller moves a new one out of todo within seconds, so all three folders."""
+    return {os.path.basename(p): p for state in ("done", "doing", "todo") for p in issue_files(state)}
+
+
+def issues_written(payload, known, created):
+    """The names of the issues a tool call wrote: new ones, and ones in `created` that it changed. A file named by
+    its path counts when it's in the queue. For a shell command, the file must have changed while the command ran,
+    and the command must name it, with or without the date in front, which is often `$(date ...)` there."""
+    call = payload.get("tool_input") or {}
+    paths = queue_paths()
+    named = call.get("file_path")
+    if named:
+        folder, name = os.path.split(os.path.realpath(os.path.join(payload.get("cwd") or "", named)))
+        in_queue = os.path.dirname(folder) == os.path.realpath(issues_dir())
+        return [name] if in_queue and name in paths and (name not in known or name in created) else []
+    command = call.get("command") or ""
+    began = time.time() - (payload.get("duration_ms") or 10_000) / 1000 - 1
+    out = []
+    for name, path in paths.items():
+        if name in known and name not in created:
+            continue
+        if re.sub(r"^\d{4}-\d\d-\d\d-\d{4}-", "", name) not in command:
+            continue
+        try:
+            if os.path.getmtime(path) >= began:  # moving a file, as the poller does, leaves this time as it was
+                out.append(name)
+        except OSError:
+            pass
+    return out
+
+
+def writer_hook(payload):
+    """Claude Code's hook in a tab where issues are written. Prints nothing: output becomes context."""
+    session, pane = pane_session(), os.environ.get(PANE_VAR)
+    if not session or not issues_dir():
+        return
+    event, key, wait = payload.get("hook_event_name"), f"{session}:{pane}", None
+    if event == "SessionStart" and payload.get("source") == "compact":
+        return  # the same conversation, shorter
+    with writers() as all_:
+        w = all_.get(key)
+        if event == "SessionStart":
+            all_[key] = dict(fresh=payload.get("source") in ("startup", "clear"), known=sorted(queue_paths()),
+                             created=[], wrote=False, pending=None)
+        elif event == "UserPromptSubmit":
+            if w is None:
+                w = all_[key] = dict(created=[], wrote=False)
+            w.update(fresh=False, known=sorted(queue_paths()), pending=None)
+        elif w is None:
+            return
+        elif event == "PostToolUse":
+            names = issues_written(payload, w["known"], w["created"])
+            w["created"] = sorted({*w["created"], *names})
+            # Still pending: Claude went on by itself, with no message from you. The wait starts again after it.
+            w["wrote"] = bool(w["wrote"] or names or w["pending"])
+            w["pending"] = None
+        elif event == "Stop":
+            if w["wrote"] or w["pending"]:
+                wait = w["pending"] = str(time.time_ns())
+            w["wrote"] = False
+    if wait:
+        subprocess.Popen([*SELF, "clear-later", session, pane, wait], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
+
+
+SGR_RE = re.compile(r"\x1b\[([0-9;:]*)m")
+
+
+def typed_text(line):
+    """A screen line's text without what is drawn dim, which is how Claude Code shows a suggestion."""
+    out, dim, at = [], False, 0
+    for m in [*SGR_RE.finditer(line), None]:
+        if not dim:
+            out.append(line[at:m.start() if m else len(line)])
+        if m is None:
+            break
+        at, codes = m.end(), re.split("[;:]", m.group(1) or "0")
+        i = 0
+        while i < len(codes):
+            code = codes[i]
+            if code in ("38", "48", "58"):  # a colour: the numbers after it aren't styles
+                i += 4 if codes[i + 1:i + 2] == ["2"] else 2
+            elif code in ("", "0", "22"):
+                dim = False
+            elif code == "2":
+                dim = True
+            i += 1
+    return "".join(out)
+
+
+def input_box(screen):
+    """What is typed in Claude Code's input box, and whether Claude is working, from the pane's screen with its
+    styles. The box is the last thing between two lines, and starts with ❯. The text is None when there's no such
+    box: a menu or a question is in its place, or `!` began a shell command."""
+    lines = screen.splitlines()
+    plain = [SGR_RE.sub("", line) for line in lines]
+    rules = [i for i, line in enumerate(plain) if line.strip().startswith("───")]
+    working = any("to interrupt" in line for line in plain[rules[-1] + 1:]) if rules else False
+    if len(rules) < 2 or not plain[rules[-2] + 1].startswith("❯"):
+        return None, working
+    typed = "\n".join(typed_text(line) for line in lines[rules[-2] + 1:rules[-1]])
+    return typed.replace("❯", "", 1).strip(), working
+
+
+def look(session, pane):
+    r = tos_action("dump-screen", "-p", pane, "--ansi", session=session)
+    return input_box(r.stdout) if r.returncode == 0 else (None, False)
+
+
+def is_pending(key, wait):
+    with writers() as all_:
+        return (all_.get(key) or {}).get("pending") == wait
+
+
+def left_alone(session, pane, wait, secs):
+    """Waits `secs`. True if you typed nothing in the pane, sent or not, and Claude is idle."""
+    start, unread = time.monotonic(), 0
+    while is_pending(f"{session}:{pane}", wait):
+        time.sleep(1)
+        waited = time.monotonic() - start
+        typed, working = look(session, pane)
+        if typed or waited > secs + WAKE_SECS:
+            return False
+        unread = unread + 1 if typed is None else 0
+        if unread == SCREEN_TRIES:
+            return False
+        if waited >= secs and typed == "" and not working:
+            return is_pending(f"{session}:{pane}", wait)
+    return False
+
+
+def runs_writer(pane):
+    """Whether a Claude started with `tos claude` in the queue's folder is still in the pane. tos gives the program
+    in the foreground, except for a tab opened with a command: there it gives that command, and the tab closes when
+    it ends."""
+    return (WRITER_SETTINGS in (pane.get("pane_command") or "")
+            or bool(re.match(r"(\S*/)?tos claude( |$)", pane.get("terminal_command") or "")))
+
+
+def fresh_writer(session, pane, panes):
+    """Whether another tab of the session where issues are written is fresh, with nothing typed in it."""
+    live = {str(p["id"]) for p in panes if runs_writer(p)}
+    with writers() as all_:
+        for key in [k for k in all_ if k.rpartition(":")[0] == session]:
+            if key.rpartition(":")[2] not in live:
+                del all_[key]  # its Claude has exited
+        fresh = [k.rpartition(":")[2] for k, w in all_.items() if k.rpartition(":")[0] == session and w["fresh"]]
+    return any(p != pane and look(session, p) == ("", False) for p in fresh)
+
+
+def clear_writer(session, pane):
+    """Types /clear, and waits until Claude has cleared the conversation. Enter goes separately: sent with the text,
+    it was once lost (docs/findings/2026-12-30-clear-issue-writing-tabs.md). It goes only if /clear is all there is."""
+    tos_action("write-chars", "-p", pane, "/clear", session=session)
+    for _ in range(3):
+        time.sleep(0.5)
+        if look(session, pane)[0] != "/clear":
+            break
+        tos_action("send-keys", "-p", pane, "Enter", session=session)
+        for _ in range(20):
+            time.sleep(0.25)
+            with writers() as all_:
+                if (all_.get(f"{session}:{pane}") or {}).get("fresh"):
+                    return True
+    return False
+
+
+def cmd_clear_later(a):
+    """After a reply that wrote an issue: waits, then clears the tab, or closes it if another is fresh."""
+    try:
+        secs = max(0, int(CFG["ISSUE_CLEAR_SECS"]))
+    except ValueError:
+        secs = 60
+    if not left_alone(a.session, a.pane, a.wait, secs):
+        return
+    # One tab at a time, until it is cleared or closed: of two that finish together, the second finds the first fresh.
+    with file_lock("issue-writers-clear.lock"):
+        try:
+            panes = json.loads(tos_action("list-panes", "-j", session=a.session).stdout)
+        except ValueError:
+            return
+        mine = next((p for p in panes if str(p["id"]) == a.pane), None)
+        if mine is None or not runs_writer(mine):
+            return  # Claude has exited: /clear would go to your shell
+        # A tab you've split keeps what you have beside Claude (the docs pane isn't yours): it's cleared instead.
+        alone = all(p["id"] == mine["id"] or p.get("kind") == "docs" for p in panes if p["tab_id"] == mine["tab_id"])
+        close = alone and fresh_writer(a.session, a.pane, panes)
+        # Another tab may have taken its time with the lock: look at this one again, last.
+        if look(a.session, a.pane) != ("", False) or not is_pending(f"{a.session}:{a.pane}", a.wait):
+            return
+        where = f"tab {mine['tab_id']} in session '{a.session}'"
+        if close:
+            tos_action("close-tab-by-id", str(mine["tab_id"]), session=a.session)
+            log(f"issue written: closed {where} (another is fresh)")
+        elif clear_writer(a.session, a.pane):
+            log(f"issue written: cleared {where}")
+        else:
+            log(f"issue written: couldn't clear {where}")
+
+
 def cmd_hook(a):
     name = os.environ.get("TOS_CHIEF_TAB", "")
     try:
         payload = json.load(sys.stdin)
     except ValueError:
         payload = {}
+    if a.event == "queue":
+        return writer_hook(payload)
     if not is_chief_tab(name):
         return
     if a.event == "prompt":  # you sent a message: cancel a pending close (prints nothing: output becomes context)
@@ -1986,10 +2234,13 @@ def main():
     s.add_argument("kind"); s.add_argument("repo"); s.add_argument("number"); s.add_argument("extra", nargs="*")
     s = sub.add_parser("run-issue"); s.set_defaults(fn=cmd_run_issue); s.add_argument("file")
     s.add_argument("--resume")  # typed by a restored session: crates/tos/src/chief.rs
-    s = sub.add_parser("hook"); s.set_defaults(fn=cmd_hook); s.add_argument("event", choices=["stop", "notification", "prompt"])
+    s = sub.add_parser("hook"); s.set_defaults(fn=cmd_hook); s.add_argument("event", choices=["stop", "notification", "prompt", "queue"])
     s = sub.add_parser("done"); s.set_defaults(fn=cmd_done)
     s = sub.add_parser("close-later"); s.set_defaults(fn=cmd_close_later)
     for arg in ("session", "tab", "mark", "name", "secs"):
+        s.add_argument(arg)
+    s = sub.add_parser("clear-later"); s.set_defaults(fn=cmd_clear_later)
+    for arg in ("session", "pane", "wait"):
         s.add_argument(arg)
     a = p.parse_args()
     a.fn(a)

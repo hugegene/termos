@@ -162,6 +162,62 @@ fn claude_settings(dir: &Path) -> PathBuf {
     dir.join("claude/settings.json")
 }
 
+/// The one it gives Claude Code in the folder of `tos chief`'s issue queue. `chief.py` knows those tabs by this path
+/// in their command line.
+fn queue_settings(dir: &Path) -> PathBuf {
+    dir.join("claude/settings-issues.json")
+}
+
+/// The folder of `tos chief`'s issue queue: `ISSUES_DIR` in the user's `chief.env`, read as the script reads it.
+fn issues_dir(settings: &str, home: &Path) -> Option<PathBuf> {
+    let value = settings
+        .lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .filter_map(|line| line.split_once('='))
+        .rfind(|(key, _)| key.trim() == "ISSUES_DIR")?
+        .1
+        .trim();
+    let quoted = |q: char| value.strip_prefix(q).and_then(|v| v.strip_suffix(q));
+    let value = quoted('"').or_else(|| quoted('\'')).unwrap_or(value).trim();
+    match value.strip_prefix('~') {
+        _ if value.is_empty() => None,
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => Some(home.join(rest.trim_start_matches('/'))),
+        _ => Some(value.into()),
+    }
+}
+
+/// Whether `tos claude` is being started in the issue queue's folder.
+fn in_issue_queue() -> bool {
+    let folder = || {
+        let settings = fs::read_to_string(paths::config_dir().join("chief.env")).ok()?;
+        let queue = issues_dir(&settings, &PathBuf::from(env::var_os("HOME")?))?;
+        Some(queue.canonicalize().ok()? == env::current_dir().ok()?.canonicalize().ok()?)
+    };
+    folder().unwrap_or(false)
+}
+
+/// Adds `chief_hook` to a Claude `launch` in the issue queue's folder, by which `tos chief` clears or closes the tab
+/// once an issue is written. In a settings file of its own, so that other Claudes don't run it.
+/// Plan: docs/plans/2026-12-30-clear-issue-writing-tabs.md.
+fn watch_queue(launch: &mut Launch, chief_hook: &str, dir: &Path) {
+    let (path, text) = &mut launch.files[0];
+    let mut settings: Value = serde_json::from_str(text).unwrap_or_default();
+    let hook = json!({ "type": "command", "command": chief_hook, "timeout": 10 });
+    for event in ["SessionStart", "UserPromptSubmit", "Stop"] {
+        let entry = json!({ "hooks": [hook] });
+        match settings["hooks"][event].as_array_mut() {
+            Some(entries) => entries.push(entry),
+            None => settings["hooks"][event] = json!([entry]),
+        }
+    }
+    if let Some(hooks) = settings["hooks"]["PostToolUse"][0]["hooks"].as_array_mut() {
+        hooks.push(hook);
+    }
+    *path = queue_settings(dir);
+    *text = pretty(&settings);
+    launch.args[1] = path.to_string_lossy().into_owned();
+}
+
 /// How to start `agent` with `args`, its hook running `hook`, its files kept in `dir`.
 pub fn plan(agent: Agent, args: Vec<String>, prompt: Option<&str>, hook: &str, dir: &Path) -> Launch {
     let mut files = Vec::new();
@@ -240,7 +296,10 @@ pub fn launch(agent: Agent, args: Vec<String>) -> anyhow::Result<()> {
     let hook = format!("{} hook --agent {}", sh_quote(&tos_path().to_string_lossy()), agent.program());
     let dir = paths::state_dir().join("agents");
     let prompt = prompt();
-    let launch = plan(agent, args, prompt.as_deref(), &hook, &dir);
+    let mut launch = plan(agent, args, prompt.as_deref(), &hook, &dir);
+    if agent == Agent::Claude && in_issue_queue() {
+        watch_queue(&mut launch, &format!("{} chief hook queue", sh_quote(&tos_path().to_string_lossy())), &dir);
+    }
     for (path, text) in &launch.files {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).with_context(|| format!("making {}", parent.display()))?;
@@ -339,8 +398,11 @@ pub fn resumable(conversation: &Conversation) -> Option<&str> {
 /// What a restored session types in place of a saved command line that `tos claude` made: `tos claude ARGS`,
 /// which gives Claude its hooks and instructions again. If `conversation` was open, it resumes that one.
 pub fn typed_command(cmd: &[String], conversation: Option<&Conversation>) -> Option<Vec<String>> {
-    let settings = claude_settings(&paths::state_dir().join("agents"));
-    let args = launched_args(cmd, &settings, prompt().is_some())?;
+    let dir = paths::state_dir().join("agents");
+    let prompted = prompt().is_some();
+    let args = [claude_settings(&dir), queue_settings(&dir)]
+        .iter()
+        .find_map(|settings| launched_args(cmd, settings, prompted))?;
     let mut typed = vec![tos_path().to_string_lossy().into_owned(), "claude".to_owned()];
     // `-p` answers one prompt and exits, so there's no conversation to go back to.
     let once = args.iter().any(|a| a == "-p" || a == "--print");
@@ -873,6 +935,34 @@ mod tests {
         assert_eq!(a.args, ["--settings", "/s/agents/agy/settings.json", "--resume"]);
         let settings: Value = serde_json::from_str(&a.files[0].1).unwrap();
         assert_eq!(settings["hooks"]["tos-docs"]["PostToolUse"][0]["hooks"][0]["command"], hook);
+    }
+
+    #[test]
+    fn a_claude_in_the_issue_queue_also_tells_tos_chief() {
+        let dir = Path::new("/s/agents");
+        let mut launch = plan(Agent::Claude, vec!["hi".to_owned()], None, "docs", dir);
+        watch_queue(&mut launch, "/bin/tos chief hook queue", dir);
+        let (path, text) = &launch.files[0];
+        assert_eq!(path, Path::new("/s/agents/claude/settings-issues.json"));
+        assert_eq!(launch.args, ["--settings", "/s/agents/claude/settings-issues.json", "hi"]);
+        assert!(include_str!("../chief/chief.py").contains("WRITER_SETTINGS = \"claude/settings-issues.json\""));
+        let settings: Value = serde_json::from_str(text).unwrap();
+        for event in ["SessionStart", "UserPromptSubmit", "Stop", "PostToolUse"] {
+            assert!(settings["hooks"][event].to_string().contains("/bin/tos chief hook queue"), "{event}");
+        }
+        // The docs pane's hook stays.
+        for event in ["SessionStart", "PostToolUse"] {
+            assert_eq!(settings["hooks"][event][0]["hooks"][0]["command"], "docs", "{event}");
+        }
+    }
+
+    #[test]
+    fn the_issue_queues_folder_is_read_from_chiefs_settings() {
+        let dir = |text: &str| issues_dir(text, Path::new("/home/me"));
+        assert_eq!(dir("GH_USER=me\nISSUES_DIR=~/tos-issues\n"), Some("/home/me/tos-issues".into()));
+        assert_eq!(dir("ISSUES_DIR=/old\n ISSUES_DIR = \"/q/my issues\" \n"), Some("/q/my issues".into()));
+        assert_eq!(dir("ISSUES_DIR=\n"), None);
+        assert_eq!(dir("# ISSUES_DIR=/q\n"), None);
     }
 
     #[test]
