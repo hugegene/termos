@@ -6,8 +6,8 @@
 pushed as commit `e3669b5` on 2026-12-29, and looked at as served; then
 [the site got a YouTube and a Facebook button](#changed-2026-12-29-youtube-and-facebook-buttons-beside-view-on-github),
 pushed as commit `a2c52ac` on 2026-12-29; then
-[the site got links to Jieeo's X account](#changed-2027-01-01-links-to-jieeos-x-account-on-the-site), built on
-2027-01-01 and not pushed yet · **Date:** 2026-12-28 ·
+[the site got links to Jieeo's X account](#changed-2027-01-01-links-to-jieeos-x-account-on-the-site), pushed as
+commit `d530ddf` on 2027-01-01 · **Date:** 2026-12-28 ·
 **Asked by:** the user ("replace the 2 gifs on the github and github page with the video(s)", and on
 2026-12-28 "the links of the youtube videos"), in the issue
 `~/tos-issues/doing/2026-12-27-2211-termos-replace-demo-gifs-with-videos.md` ·
@@ -329,4 +329,6 @@ The browser opens `https://x.com/Jieeo00`.
 2. `CLAUDE.md`: where the site links to X. Done.
 3. Look at the row on a wide window and at 390 and 320 pixels wide. Done, in Chrome, from the files on this
    machine: one line at 1280 pixels; three lines of two buttons at 390 and at 320.
-4. **After the user says to push:** look at the page as it is served.
+4. **After the user says to push:** look at the page as it is served. Done: pushed as commit `d530ddf`. GitHub
+   Pages' first deployment failed ("Deployment failed, try again later"); the same one, run again, worked, and
+   `https://termos.ji-eeo.com/` then served `site/index.html`, byte for byte.
