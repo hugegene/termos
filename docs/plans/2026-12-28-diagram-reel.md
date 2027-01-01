@@ -288,6 +288,19 @@ The user was sent the second version, and then said: "post the video to youtube 
   day the site also got [a link to this video](#changed-2026-12-29-a-link-on-the-site), and then
   [a player](#changed-2026-12-29-a-player-on-the-site-beside-the-recording).
 
+## Posted on X 2027-01-01
+
+The user's words: "post the tos finder video and the tos chief diagram video to X too". This video is at
+https://x.com/Jieeo00/status/2138853360388518370, on Jieeo's account, @Jieeo00.
+
+- **How:** with the skill `x:post` (`--account jieeo`), a dry run first. The other video of the two is in
+  [its own plan](2026-12-21-reel-and-short.md#posted-on-x-2027-01-01).
+- **The words** are in `dist/termos-diagram-reel_x.txt`: shorter than on Facebook, because X allows 280 characters. They keep
+  the site's address, because the video says the links are in the caption. X charges about $0.20 for a post
+  with a link, and $0.015 for one without (its price list of 2026-12-26).
+- X's "made with AI" declaration was left off, as YouTube's was.
+- **Not checked:** how the post looks on X, and the sound.
+
 ## Changed 2026-12-29: a link on the site
 
 **Asked by** the user: "can we add the tos chief video with diagrams as a link to termos github page too", in

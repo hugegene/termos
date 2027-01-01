@@ -232,3 +232,9 @@ readers.
    YouTube channel and Facebook Page, where the videos are posted
    ([plan](2026-12-28-videos-on-readme-and-site.md#changed-2026-12-29-links-to-jieeos-youtube-channel-and-facebook-page)),
    pushed the same day.
+
+   *2027-01-01, at the user's request:* *(Claude)* two of the videos are **posted on X** too, as @Jieeo00:
+   [the first video](https://x.com/Jieeo00/status/2138853336543801784)
+   ([how](2026-12-21-reel-and-short.md#posted-on-x-2027-01-01)) and
+   [the `tos chief` video with diagrams](https://x.com/Jieeo00/status/2138853360388518370)
+   ([how](2026-12-28-diagram-reel.md#posted-on-x-2027-01-01)).

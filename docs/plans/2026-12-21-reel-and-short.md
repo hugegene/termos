@@ -40,6 +40,19 @@ seconds; it's kept as `dist/termos-reel-v1.mp4`.)
   `https://github.com/hugegene/termos`. The end card shows both too.
 - **Posting:** with the `facebook:post` and `youtube:post` skills, after the user has watched the video.
 
+## Posted on X 2027-01-01
+
+The user's words: "post the tos finder video and the tos chief diagram video to X too". This video is at
+https://x.com/Jieeo00/status/2138853336543801784, on Jieeo's account, @Jieeo00.
+
+- **How:** with the skill `x:post` (`--account jieeo`), a dry run first. The other video of the two is in
+  [its own plan](2026-12-28-diagram-reel.md#posted-on-x-2027-01-01).
+- **The words** are in `dist/termos-reel_x.txt`: shorter than on Facebook, because X allows 280 characters. They keep
+  the site's address, because the video says the links are in the caption. X charges about $0.20 for a post
+  with a link, and $0.015 for one without (its price list of 2026-12-26).
+- X's "made with AI" declaration was left off, as YouTube's was.
+- **Not checked:** how the post looks on X, and the sound.
+
 ## Posted 2026-12-27
 
 The user's words: "post both videos to facebook and youtube with attractive marketing captions". Both videos
