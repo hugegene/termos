@@ -79,8 +79,9 @@ This applies to answers in chat and to everything in `docs/`.
   - `site/`: the GitHub Pages site (`https://termos.ji-eeo.com/`), one page with the one-line install.
     `.github/workflows/pages.yml` deploys it, copying in `docs/images/social-preview.png`. Its demos are
     the three marketing videos, played from YouTube in the page (see `poster.py` below). It links to Jieeo's
-    YouTube channel and Facebook Page, where the videos are posted, with two buttons beside "View on
-    GitHub", under the first video and in the footer.
+    YouTube channel, Facebook Page and X account (`https://x.com/Jieeo00`), where the videos are posted (on
+    X, the first and the third), with three buttons beside "View on GitHub", under the first video and in the
+    footer.
   - `scripts/social-preview/`: `render.py` makes `docs/images/social-preview.png`, the site's `og:image` and the
     repo's GitHub preview (uploaded by hand), from a frame of `demo-short.gif`, `site/logo.svg` and `card.html`.
     Re-run it after re-recording the demo or changing the logo.

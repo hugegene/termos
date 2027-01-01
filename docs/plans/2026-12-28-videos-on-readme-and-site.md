@@ -5,7 +5,9 @@
 [both pages link to Jieeo's YouTube channel and Facebook Page](#changed-2026-12-29-links-to-jieeos-youtube-channel-and-facebook-page):
 pushed as commit `e3669b5` on 2026-12-29, and looked at as served; then
 [the site got a YouTube and a Facebook button](#changed-2026-12-29-youtube-and-facebook-buttons-beside-view-on-github),
-pushed as commit `a2c52ac` on 2026-12-29 · **Date:** 2026-12-28 ·
+pushed as commit `a2c52ac` on 2026-12-29; then
+[the site got links to Jieeo's X account](#changed-2027-01-01-links-to-jieeos-x-account-on-the-site), built on
+2027-01-01 and not pushed yet · **Date:** 2026-12-28 ·
 **Asked by:** the user ("replace the 2 gifs on the github and github page with the video(s)", and on
 2026-12-28 "the links of the youtube videos"), in the issue
 `~/tos-issues/doing/2026-12-27-2211-termos-replace-demo-gifs-with-videos.md` ·
@@ -292,3 +294,39 @@ All four steps are done (2026-12-29). After the push of commit `a2c52ac`, `https
 | 1280 pixels wide | all five buttons on one line |
 | 390 pixels wide | three lines: "View on GitHub" and "YouTube", "Facebook" and "Latest release", "Read the docs" |
 | 320 pixels wide | the same three lines, with slightly smaller buttons (a style for windows up to 370 pixels; without it each button had a line of its own) |
+
+## Changed 2027-01-01: links to Jieeo's X account on the site
+
+**Asked by** the user: "can i add the X link to the termos github page too", in the issue
+`~/tos-issues/doing/2027-01-01-1222-termos-site-x-link.md`.
+
+### Decision
+
+`site/index.html` links to `https://x.com/Jieeo00` in the three places that link to YouTube and Facebook: a
+button with X's logo after "Facebook", and "Jieeo on X" at the end of "More videos:" and of the footer's links.
+
+```
+┌────────────────┐ ┌───────────┐ ┌────────────┐ ┌─────┐ ┌────────────────┐ ┌───────────────┐
+│ View on GitHub │ │ ▶ YouTube │ │ ⓕ Facebook │ │ 𝕏 X │ │ Latest release │ │ Read the docs │
+└────────────────┘ └───────────┘ └────────────┘ └──┬──┘ └────────────────┘ └───────────────┘
+                                                   │ 1. a click: the browser opens the link
+                                                   ▼
+                                           x.com/Jieeo00
+```
+
+- **Look:** the logo is black on the button's white, drawn as SVG inside the page like the other two.
+- **Spacing:** six buttons were too wide for the page's 880 pixels, and "Read the docs" fell onto a second
+  line. Each button's side padding went from 18 to 15 pixels and the gap between buttons from 12 to 10.
+- **The README is unchanged:** the user named only the GitHub page, read as the site. Its badges still name
+  YouTube and Facebook only.
+
+**Example:** a visitor on a laptop opens `https://termos.ji-eeo.com/`, sees "X" after "Facebook", and clicks it.
+The browser opens `https://x.com/Jieeo00`.
+
+### Steps
+
+1. `site/index.html`: the button, the two text links and the spacing. Done.
+2. `CLAUDE.md`: where the site links to X. Done.
+3. Look at the row on a wide window and at 390 and 320 pixels wide. Done, in Chrome, from the files on this
+   machine: one line at 1280 pixels; three lines of two buttons at 390 and at 320.
+4. **After the user says to push:** look at the page as it is served.
